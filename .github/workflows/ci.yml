@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         # oldest supported version and the latest one
-        go: ["1.22.3", "stable"]
+        go: ["1.27.x", "stable"]
     env:
       GOTOOLCHAIN: local
     steps:

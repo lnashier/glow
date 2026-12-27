@@ -16,3 +16,5 @@ To check that all the examples run and stop cleanly:
 
 [Count Word In File](wordcount)
 
+[Count Words In File With Typed Nodes](typedwordcount)
+

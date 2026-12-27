@@ -3,10 +3,9 @@ package glow
 import (
 	"context"
 	"errors"
-	"golang.org/x/exp/maps"
 	"golang.org/x/sync/errgroup"
+	"maps"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 )
@@ -212,7 +211,7 @@ func (n *Network) removeNode(k string) error {
 func (n *Network) Nodes() []*Node {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
-	return maps.Values(n.nodes)
+	return slices.Collect(maps.Values(n.nodes))
 }
 
 // Keys returns all the nodes as their unique keys in the Network.
@@ -320,12 +319,6 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 		}()
 	}
 
-	var egressYs string
-	for _, egressLink := range egress {
-		egressYs += egressLink.y.Key() + ","
-	}
-	egressYs = strings.TrimSuffix(egressYs, ",")
-
 	switch {
 	case len(ingress) == 0 && len(egress) > 0:
 		n.log("Seed Node(%s) is running", node.Key())
@@ -404,29 +397,8 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 						n.log("Seed(%s) Data Channel Closed", node.Key())
 						return nil
 					}
-					if node.distributor {
-						// Get any egress link, they all share same channel
-						egressLink := egress[0]
-						n.log("Seed(%s/%s) Distributing Data(%v) To Nodes(%s)", node.Key(), egressLink.x.Key(), nodeData, egressYs)
-						select {
-						case <-ctx.Done():
-							n.log("Seed(%s/%s) net-ctx done while distributing Data(%v) To Nodes(%s)", node.Key(), egressLink.x.Key(), nodeData, egressYs)
-							return nil
-						case egressLink.ch.data <- nodeData:
-							n.log("Seed(%s/%s) Distributed Data(%v) To Nodes(%s)", node.Key(), egressLink.x.Key(), nodeData, egressYs)
-						}
-					} else {
-						n.log("Seed(%s) Broadcasting Data(%v) To Nodes(%s)", node.Key(), nodeData, egressYs)
-						for _, egressLink := range egress {
-							n.log("Seed(%s/%s) Sending Data(%v) To Node(%s)", node.Key(), egressLink.x.Key(), nodeData, egressLink.y.Key())
-							select {
-							case <-ctx.Done():
-								n.log("Seed(%s/%s) net-ctx done while sending Data(%v) To Node(%s)", node.Key(), egressLink.x.Key(), nodeData, egressLink.y.Key())
-								return nil
-							case egressLink.ch.data <- nodeData:
-								n.log("Seed(%s/%s) Sent Data(%v) To Node(%s)", node.Key(), egressLink.x.Key(), nodeData, egressLink.y.Key())
-							}
-						}
+					if !n.send(ctx, node, egress, nodeData) {
+						return nil
 					}
 				}
 			}
@@ -489,7 +461,9 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 								return nil
 							}
 							ingressLink.tally.Add(1)
-							n.log("Node(%s/%s) Received Data(%v) From(%s)", node.Key(), ingressLink.y.Key(), inData, ingressLink.x.Key())
+							if n.verbose {
+								n.log("Node(%s/%s) Received Data(%v) From(%s)", node.Key(), ingressLink.y.Key(), inData, ingressLink.x.Key())
+							}
 
 							nodeErr := nf(inDataCtx, inData, func(nodeData any) {
 								select {
@@ -517,28 +491,8 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 								return nil
 							}
 
-							if node.distributor {
-								// Get any egress link, they all share same channel
-								egressLink := egress[0]
-								n.log("Node(%s/%s) Distributing Data(%v) Of(%s) To Nodes(%s)", node.Key(), egressLink.x.Key(), nodeData, ingressLink.x.Key(), egressYs)
-								select {
-								case <-nodeCtx.Done():
-									n.log("Node(%s/%s) node-ctx done while distributing Data(%v) Of(%s) To Nodes(%s)", node.Key(), egressLink.x.Key(), nodeData, ingressLink.x.Key(), egressYs)
-									return nil
-								case egressLink.ch.data <- nodeData:
-									n.log("Node(%s/%s) Distributed Data(%v) Of(%s) To Nodes(%s)", node.Key(), egressLink.x.Key(), nodeData, ingressLink.y.Key(), egressYs)
-								}
-							} else {
-								for _, egressLink := range egress {
-									n.log("Node(%s/%s) Sending Data(%v) Of(%s) To Node(%s)", node.Key(), egressLink.x.Key(), nodeData, ingressLink.x.Key(), egressLink.y.Key())
-									select {
-									case <-nodeCtx.Done():
-										n.log("Node(%s/%s) node-ctx done while sending Data(%v) Of(%s) To Node(%s)", node.Key(), egressLink.x.Key(), nodeData, ingressLink.x.Key(), egressLink.y.Key())
-										return nil
-									case egressLink.ch.data <- nodeData:
-										n.log("Node(%s/%s) Sent Data(%v) Of(%s) To Node(%s)", node.Key(), egressLink.x.Key(), nodeData, ingressLink.y.Key(), egressLink.y.Key())
-									}
-								}
+							if !n.send(nodeCtx, node, egress, nodeData) {
+								return nil
 							}
 						}
 					}
@@ -605,7 +559,9 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 							return nil
 						}
 						ingressLink.tally.Add(1)
-						n.log("Terminal(%s/%s) Received Data(%v) From(%s)", node.Key(), ingressLink.y.Key(), inData, ingressLink.x.Key())
+						if n.verbose {
+							n.log("Terminal(%s/%s) Received Data(%v) From(%s)", node.Key(), ingressLink.y.Key(), inData, ingressLink.x.Key())
+						}
 
 						nodeErr := nf(nodeCtx, inData, func(any) {})
 						if nodeErr != nil {
@@ -618,7 +574,9 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 							n.log("Terminal(%s/%s) Err: %v for Node(%s)", node.Key(), ingressLink.y.Key(), nodeErr, ingressLink.x.Key())
 							return nodeErr
 						}
-						n.log("Terminal(%s/%s) Consumed Data(%v) for Node(%s)", node.Key(), ingressLink.y.Key(), inData, ingressLink.x.Key())
+						if n.verbose {
+							n.log("Terminal(%s/%s) Consumed Data(%v) for Node(%s)", node.Key(), ingressLink.y.Key(), inData, ingressLink.x.Key())
+						}
 					}
 				}
 			})
@@ -631,6 +589,37 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 	}
 
 	return nil
+}
+
+// send distributes or broadcasts data to the downstream nodes. It returns false if ctx is done first.
+//
+// It is called for all the data in the Network, so log messages are built only if they are needed.
+func (n *Network) send(ctx context.Context, node *Node, egress []*Link, data any) bool {
+	if node.distributor {
+		// All links share the same channel, any one of them will do
+		egress = egress[:1]
+	}
+	for _, link := range egress {
+		to := link.y.Key()
+		if node.distributor {
+			to = "any"
+		}
+		if n.verbose {
+			n.log("Node(%s) Sending Data(%v) To Node(%s)", node.Key(), data, to)
+		}
+		select {
+		case <-ctx.Done():
+			if n.verbose {
+				n.log("Node(%s) ctx done while sending Data(%v) To Node(%s)", node.Key(), data, to)
+			}
+			return false
+		case link.ch.data <- data:
+			if n.verbose {
+				n.log("Node(%s) Sent Data(%v) To Node(%s)", node.Key(), data, to)
+			}
+		}
+	}
+	return true
 }
 
 // refreshNodes renews the nodeSession and opens all outgoing Link(s) for all the Node(s).

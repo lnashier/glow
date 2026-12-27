@@ -15,9 +15,50 @@ dependencies:
 import "github.com/lnashier/glow"
 ```
 
+Go 1.27 or later is required.
+
 ## Examples
 
 [Examples](examples)
+
+## Typed Nodes
+
+Package [typed](typed) adds type-safe Nodes. Node Functions receive and emit their own types, and connecting Nodes of
+different types doesn't compile.
+
+```go
+net := glow.New()
+
+words, err := typed.AddSource(net, "words", func(ctx context.Context, emit typed.Emit[string]) error {
+	for _, word := range []string{"a", "bb", "ccc"} {
+		if !emit(word) {
+			return nil // told to stop
+		}
+	}
+	return nil
+})
+// handle err
+
+lens, err := typed.AddFunc(net, "lens", func(ctx context.Context, word string) (int, error) {
+	return len(word), nil
+})
+// handle err
+
+show, err := typed.AddSink(net, "show", func(ctx context.Context, n int) error {
+	fmt.Println(n)
+	return nil
+})
+// handle err
+
+err = typed.Connect(net, words, lens)
+// handle err
+err = typed.Connect(net, lens, show)
+// handle err
+
+err = net.Start(context.Background())
+```
+
+Typed Nodes are regular Nodes, so everything below applies to them too.
 
 ## Node Function
 

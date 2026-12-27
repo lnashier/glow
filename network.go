@@ -14,6 +14,7 @@ type Network struct {
 	mu                  *sync.RWMutex
 	session             *session
 	log                 func(format string, a ...any)
+	verbose             bool                        // set when log does something
 	nodes               map[string]*Node            // stores all nodes
 	ingress             map[string]map[string]*Link // stores all ingress links for all nodes.
 	egress              map[string]map[string]*Link // stores all egress links for all nodes.
@@ -27,6 +28,7 @@ type NetworkOpt func(*Network)
 // Verbose enables Network to send logs to stdout.
 func Verbose() NetworkOpt {
 	return func(n *Network) {
+		n.verbose = true
 		n.log = func(format string, a ...any) {
 			fmt.Println(fmt.Sprintf("[%s] %s", time.Now().Format("2006-01-02 15:04:05.000"), fmt.Sprintf(format, a...)))
 		}
