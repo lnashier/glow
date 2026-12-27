@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -81,8 +82,10 @@ func run() (err error) {
 		pipe.Retry(5, pipe.Exponential(10*time.Millisecond, 200*time.Millisecond)),
 	)
 
-	// An error of writing a file is not handled, so it ends the run
-	enriched.Capture(writeJSON[EnrichedOrder](enrichedFile), pipe.Key("write"))
+	// Orders are written 10 at a time, but don't wait for longer than 100ms.
+	// An error of writing a file is not handled, so it ends the run.
+	pipe.Batch(enriched, 10, 100*time.Millisecond, pipe.Key("batch")).
+		Capture(writeBatch[EnrichedOrder](enrichedFile), pipe.Key("write"))
 	done := enriched.Count(pipe.Key("done"))
 
 	rejected := pipe.Merge(
@@ -147,6 +150,21 @@ func parse(_ context.Context, line string, emit pipe.Emit[Order]) error {
 func reject[T any](_ context.Context, f pipe.Failed[T], emit pipe.Emit[Rejected]) error {
 	emit(Rejected{Item: f.Item, Reason: f.Err.Error(), Attempts: f.Attempts})
 	return nil
+}
+
+// writeBatch writes all the items with a single call, like a bulk insert to a database.
+func writeBatch[T any](w io.Writer) func(context.Context, []T) error {
+	return func(_ context.Context, items []T) error {
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		for _, item := range items {
+			if err := enc.Encode(item); err != nil {
+				return err
+			}
+		}
+		_, err := w.Write(buf.Bytes())
+		return err
+	}
 }
 
 func writeJSON[T any](w io.Writer) func(context.Context, T) error {

@@ -6,6 +6,7 @@ Reads orders from a file, adds customer details from an API, and writes them to 
 - The API is called for 8 orders at a time.
 - The API is unreliable and limits the number of requests, so calls are retried with a growing delay.
 - Lines that can't be parsed, unknown customers and orders that failed too many times go to a separate file with the reason.
+- Orders are written in batches of 10, without waiting for longer than 100ms.
 - `Ctrl+C` lets orders in progress finish.
 - Calls and the time spent in every step are measured with a middleware.
 

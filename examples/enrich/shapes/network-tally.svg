@@ -5,436 +5,451 @@
  -->
 <!-- Pages: 1 -->
 <svg width="2012pt" height="1004pt"
- viewBox="0.00 0.00 2011.94 1004.34" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+ viewBox="0.00 0.00 2012.15 1004.34" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
 <g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 1000.34)">
-<polygon fill="white" stroke="none" points="-4,4 -4,-1000.34 2007.94,-1000.34 2007.94,4 -4,4"/>
-<text text-anchor="middle" x="1001.97" y="-979.04" font-family="Times,serif" font-size="14.00">Network Uptime: 329.899542ms</text>
-<!-- enrich&#45;r2 -->
+<polygon fill="white" stroke="none" points="-4,4 -4,-1000.34 2008.15,-1000.34 2008.15,4 -4,4"/>
+<text text-anchor="middle" x="1002.08" y="-979.04" font-family="Times,serif" font-size="14.00">Network Uptime: 311.849292ms</text>
+<!-- parse -->
 <g id="node1" class="node">
-<title>enrich&#45;r2</title>
-<ellipse fill="none" stroke="black" cx="709.54" cy="-561.91" rx="74.95" ry="28.99"/>
-<text text-anchor="middle" x="709.54" y="-565.11" font-family="Times,serif" font-size="14.00">enrich&#45;r2</text>
-<text text-anchor="middle" x="709.54" y="-548.61" font-family="Times,serif" font-size="14.00">(116.539834ms)</text>
-</g>
-<!-- enrich&#45;ok -->
-<g id="node18" class="node">
-<title>enrich&#45;ok</title>
-<ellipse fill="none" stroke="black" cx="1257.54" cy="-409.94" rx="74.95" ry="28.99"/>
-<text text-anchor="middle" x="1257.54" y="-413.14" font-family="Times,serif" font-size="14.00">enrich&#45;ok</text>
-<text text-anchor="middle" x="1257.54" y="-396.64" font-family="Times,serif" font-size="14.00">(329.517792ms)</text>
-</g>
-<!-- enrich&#45;r2&#45;&gt;enrich&#45;ok -->
-<g id="edge18" class="edge">
-<title>enrich&#45;r2&#45;&gt;enrich&#45;ok</title>
-<path fill="none" stroke="lightblue" d="M763.32,-541.25C773.27,-538.11 783.64,-535.16 793.54,-532.91 824.77,-525.82 911.75,-535.2 936.54,-514.91 957.58,-497.7 935.22,-474.42 956.04,-456.93 987.91,-430.14 1094.41,-418.91 1171.81,-414.23"/>
-<polygon fill="lightblue" stroke="lightblue" points="1171.71,-417.74 1181.5,-413.68 1171.31,-410.76 1171.71,-417.74"/>
-<text text-anchor="middle" x="1004.79" y="-489.12" font-family="Times,serif" font-size="14.00">8</text>
-<text text-anchor="middle" x="1004.79" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(116.565917ms)</text>
-</g>
-<!-- enrich&#45;failed -->
-<g id="node19" class="node">
-<title>enrich&#45;failed</title>
-<ellipse fill="none" stroke="black" cx="495.54" cy="-409.94" rx="74.95" ry="28.99"/>
-<text text-anchor="middle" x="495.54" y="-413.14" font-family="Times,serif" font-size="14.00">enrich&#45;failed</text>
-<text text-anchor="middle" x="495.54" y="-396.64" font-family="Times,serif" font-size="14.00">(329.272709ms)</text>
-</g>
-<!-- enrich&#45;r2&#45;&gt;enrich&#45;failed -->
-<g id="edge19" class="edge">
-<title>enrich&#45;r2&#45;&gt;enrich&#45;failed</title>
-<path fill="none" stroke="lightblue" d="M657.26,-540.94C646.89,-537.71 635.97,-534.8 625.54,-532.91 598.65,-528.05 153,-534.59 134.04,-514.91 50.03,-427.77 277.16,-412.31 408.93,-410.41"/>
-<polygon fill="lightblue" stroke="lightblue" points="408.73,-413.92 418.69,-410.3 408.65,-406.92 408.73,-413.92"/>
-<text text-anchor="middle" x="182.79" y="-489.12" font-family="Times,serif" font-size="14.00">8</text>
-<text text-anchor="middle" x="182.79" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(116.563834ms)</text>
-</g>
-<!-- enrich&#45;r3 -->
-<g id="node2" class="node">
-<title>enrich&#45;r3</title>
-<ellipse fill="none" stroke="black" cx="1045.54" cy="-561.91" rx="74.95" ry="28.99"/>
-<text text-anchor="middle" x="1045.54" y="-565.11" font-family="Times,serif" font-size="14.00">enrich&#45;r3</text>
-<text text-anchor="middle" x="1045.54" y="-548.61" font-family="Times,serif" font-size="14.00">(119.162708ms)</text>
-</g>
-<!-- enrich&#45;r3&#45;&gt;enrich&#45;ok -->
-<g id="edge34" class="edge">
-<title>enrich&#45;r3&#45;&gt;enrich&#45;ok</title>
-<path fill="none" stroke="lightblue" d="M1101.41,-542.2C1137.11,-530.14 1177.03,-516.44 1178.54,-514.91 1197.62,-495.6 1182.06,-479.07 1197.79,-456.93 1201.39,-451.86 1205.71,-447.09 1210.36,-442.68"/>
-<polygon fill="lightblue" stroke="lightblue" points="1212.62,-445.35 1217.86,-436.14 1208.02,-440.07 1212.62,-445.35"/>
-<text text-anchor="middle" x="1243.16" y="-489.12" font-family="Times,serif" font-size="14.00">10</text>
-<text text-anchor="middle" x="1243.16" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(119.17775ms)</text>
-</g>
-<!-- enrich&#45;r3&#45;&gt;enrich&#45;failed -->
-<g id="edge35" class="edge">
-<title>enrich&#45;r3&#45;&gt;enrich&#45;failed</title>
-<path fill="none" stroke="lightblue" d="M993.27,-540.89C982.89,-537.66 971.98,-534.77 961.54,-532.91 929.5,-527.21 398.69,-538.28 376.04,-514.91 358.1,-496.41 361.45,-478.18 376.04,-456.93 385.79,-442.72 400.6,-432.91 416.5,-426.12"/>
-<polygon fill="lightblue" stroke="lightblue" points="417.56,-429.46 425.65,-422.62 415.06,-422.92 417.56,-429.46"/>
-<text text-anchor="middle" x="424.79" y="-489.12" font-family="Times,serif" font-size="14.00">10</text>
-<text text-anchor="middle" x="424.79" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(119.175667ms)</text>
-</g>
-<!-- enrich&#45;r6 -->
-<g id="node3" class="node">
-<title>enrich&#45;r6</title>
-<ellipse fill="none" stroke="black" cx="1213.54" cy="-561.91" rx="74.95" ry="28.99"/>
-<text text-anchor="middle" x="1213.54" y="-565.11" font-family="Times,serif" font-size="14.00">enrich&#45;r6</text>
-<text text-anchor="middle" x="1213.54" y="-548.61" font-family="Times,serif" font-size="14.00">(116.649333ms)</text>
-</g>
-<!-- enrich&#45;r6&#45;&gt;enrich&#45;ok -->
-<g id="edge13" class="edge">
-<title>enrich&#45;r6&#45;&gt;enrich&#45;ok</title>
-<path fill="none" stroke="lightblue" d="M1265.65,-540.94C1276.37,-534.32 1286.29,-525.78 1292.54,-514.91 1305.38,-492.57 1300.77,-481.35 1292.54,-456.93 1291.43,-453.66 1290,-450.44 1288.33,-447.31"/>
-<polygon fill="lightblue" stroke="lightblue" points="1291.42,-445.65 1283.18,-438.99 1285.47,-449.34 1291.42,-445.65"/>
-<text text-anchor="middle" x="1345.91" y="-489.12" font-family="Times,serif" font-size="14.00">4</text>
-<text text-anchor="middle" x="1345.91" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(116.54475ms)</text>
-</g>
-<!-- enrich&#45;r6&#45;&gt;enrich&#45;failed -->
-<g id="edge14" class="edge">
-<title>enrich&#45;r6&#45;&gt;enrich&#45;failed</title>
-<path fill="none" stroke="lightblue" d="M1161.27,-540.88C1150.9,-537.65 1139.98,-534.76 1129.54,-532.91 1094.92,-526.79 521.72,-539.94 497.04,-514.91 480.63,-498.28 480.43,-471.88 484.24,-449.85"/>
-<polygon fill="lightblue" stroke="lightblue" points="487.62,-450.79 486.23,-440.28 480.77,-449.36 487.62,-450.79"/>
-<text text-anchor="middle" x="545.79" y="-489.12" font-family="Times,serif" font-size="14.00">4</text>
-<text text-anchor="middle" x="545.79" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(116.542667ms)</text>
-</g>
-<!-- enrich&#45;r8 -->
-<g id="node4" class="node">
-<title>enrich&#45;r8</title>
-<ellipse fill="none" stroke="black" cx="877.54" cy="-561.91" rx="74.95" ry="28.99"/>
-<text text-anchor="middle" x="877.54" y="-565.11" font-family="Times,serif" font-size="14.00">enrich&#45;r8</text>
-<text text-anchor="middle" x="877.54" y="-548.61" font-family="Times,serif" font-size="14.00">(102.171416ms)</text>
-</g>
-<!-- enrich&#45;r8&#45;&gt;enrich&#45;ok -->
-<g id="edge22" class="edge">
-<title>enrich&#45;r8&#45;&gt;enrich&#45;ok</title>
-<path fill="none" stroke="lightblue" d="M931.89,-541.6C941.69,-538.46 951.86,-535.42 961.54,-532.91 1003.56,-522.03 1024.78,-543.4 1057.54,-514.91 1078.05,-497.07 1057.1,-475.42 1077.04,-456.93 1102.6,-433.22 1138.64,-421.32 1171.81,-415.49"/>
-<polygon fill="lightblue" stroke="lightblue" points="1172.09,-418.99 1181.43,-413.98 1171.01,-412.08 1172.09,-418.99"/>
-<text text-anchor="middle" x="1125.79" y="-489.12" font-family="Times,serif" font-size="14.00">4</text>
-<text text-anchor="middle" x="1125.79" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(102.318708ms)</text>
-</g>
-<!-- enrich&#45;r8&#45;&gt;enrich&#45;failed -->
-<g id="edge23" class="edge">
-<title>enrich&#45;r8&#45;&gt;enrich&#45;failed</title>
-<path fill="none" stroke="lightblue" d="M825.27,-540.92C814.89,-537.68 803.98,-534.79 793.54,-532.91 764.07,-527.63 275.85,-536.43 255.04,-514.91 237.12,-496.39 238.61,-476.79 255.04,-456.93 274.67,-433.18 349.2,-421.58 410.15,-415.99"/>
-<polygon fill="lightblue" stroke="lightblue" points="410.19,-419.5 419.85,-415.14 409.58,-412.52 410.19,-419.5"/>
-<text text-anchor="middle" x="303.79" y="-489.12" font-family="Times,serif" font-size="14.00">4</text>
-<text text-anchor="middle" x="303.79" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(102.316625ms)</text>
-</g>
-<!-- write -->
-<g id="node5" class="node">
-<title>write</title>
-<ellipse fill="none" stroke="black" cx="1336.54" cy="-282.96" rx="65.41" ry="28.99"/>
-<text text-anchor="middle" x="1336.54" y="-286.16" font-family="Times,serif" font-size="14.00">write</text>
-<text text-anchor="middle" x="1336.54" y="-269.66" font-family="Times,serif" font-size="14.00">(329.4925ms)</text>
-</g>
-<!-- done -->
-<g id="node6" class="node">
-<title>done</title>
-<ellipse fill="none" stroke="black" cx="1178.54" cy="-282.96" rx="74.95" ry="28.99"/>
-<text text-anchor="middle" x="1178.54" y="-286.16" font-family="Times,serif" font-size="14.00">done</text>
-<text text-anchor="middle" x="1178.54" y="-269.66" font-family="Times,serif" font-size="14.00">(329.404417ms)</text>
+<title>parse</title>
+<ellipse fill="none" stroke="black" cx="1285.74" cy="-815.87" rx="70.18" ry="28.99"/>
+<text text-anchor="middle" x="1285.74" y="-819.07" font-family="Times,serif" font-size="14.00">parse</text>
+<text text-anchor="middle" x="1285.74" y="-802.57" font-family="Times,serif" font-size="14.00">(94.111292ms)</text>
 </g>
 <!-- parse&#45;ok -->
-<g id="node7" class="node">
-<title>parse&#45;ok</title>
-<ellipse fill="lightyellow" stroke="black" cx="1213.54" cy="-688.89" rx="70.18" ry="28.99"/>
-<text text-anchor="middle" x="1213.54" y="-692.09" font-family="Times,serif" font-size="14.00">parse&#45;ok</text>
-<text text-anchor="middle" x="1213.54" y="-675.59" font-family="Times,serif" font-size="14.00">(97.002125ms)</text>
-</g>
-<!-- parse&#45;ok&#45;&gt;enrich&#45;r2 -->
-<g id="edge26" class="edge">
-<title>parse&#45;ok&#45;&gt;enrich&#45;r2</title>
-<path fill="none" stroke="lightblue" d="M1143.21,-686.02C1070.72,-682.42 955.19,-671.99 860.04,-641.9 823.54,-630.35 785.4,-610.23 756.64,-593.18"/>
-<polygon fill="lightblue" stroke="lightblue" points="758.54,-590.24 748.17,-588.08 754.93,-596.24 758.54,-590.24"/>
-<text text-anchor="middle" x="895.29" y="-628.6" font-family="Times,serif" font-size="14.00">8</text>
-<text text-anchor="middle" x="895.29" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(96.949ms)</text>
-</g>
-<!-- parse&#45;ok&#45;&gt;enrich&#45;r3 -->
-<g id="edge27" class="edge">
-<title>parse&#45;ok&#45;&gt;enrich&#45;r3</title>
-<path fill="none" stroke="lightblue" d="M1163.83,-668.01C1148.69,-660.85 1132.45,-652.02 1118.79,-641.9 1102.2,-629.61 1086.31,-613.24 1073.59,-598.59"/>
-<polygon fill="lightblue" stroke="lightblue" points="1076.59,-596.73 1067.46,-591.36 1071.25,-601.25 1076.59,-596.73"/>
-<text text-anchor="middle" x="1164.16" y="-628.6" font-family="Times,serif" font-size="14.00">10</text>
-<text text-anchor="middle" x="1164.16" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(96.960041ms)</text>
-</g>
-<!-- parse&#45;ok&#45;&gt;enrich&#45;r6 -->
-<g id="edge30" class="edge">
-<title>parse&#45;ok&#45;&gt;enrich&#45;r6</title>
-<path fill="none" stroke="lightblue" d="M1213.54,-659.53C1213.54,-642.67 1213.54,-621.03 1213.54,-602.5"/>
-<polygon fill="lightblue" stroke="lightblue" points="1217.04,-602.67 1213.54,-592.67 1210.04,-602.67 1217.04,-602.67"/>
-<text text-anchor="middle" x="1258.91" y="-628.6" font-family="Times,serif" font-size="14.00">4</text>
-<text text-anchor="middle" x="1258.91" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(97.079666ms)</text>
-</g>
-<!-- parse&#45;ok&#45;&gt;enrich&#45;r8 -->
-<g id="edge32" class="edge">
-<title>parse&#45;ok&#45;&gt;enrich&#45;r8</title>
-<path fill="none" stroke="lightblue" d="M1145.44,-681.4C1099.68,-675.27 1038.84,-663.63 988.79,-641.9 962.41,-630.44 936.03,-612.09 915.58,-595.95"/>
-<polygon fill="lightblue" stroke="lightblue" points="917.78,-593.23 907.8,-589.68 913.39,-598.68 917.78,-593.23"/>
-<text text-anchor="middle" x="1034.16" y="-628.6" font-family="Times,serif" font-size="14.00">4</text>
-<text text-anchor="middle" x="1034.16" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(96.827791ms)</text>
-</g>
-<!-- enrich&#45;r5 -->
-<g id="node9" class="node">
-<title>enrich&#45;r5</title>
-<ellipse fill="none" stroke="black" cx="1549.54" cy="-561.91" rx="74.95" ry="28.99"/>
-<text text-anchor="middle" x="1549.54" y="-565.11" font-family="Times,serif" font-size="14.00">enrich&#45;r5</text>
-<text text-anchor="middle" x="1549.54" y="-548.61" font-family="Times,serif" font-size="14.00">(328.906875ms)</text>
-</g>
-<!-- parse&#45;ok&#45;&gt;enrich&#45;r5 -->
-<g id="edge29" class="edge">
-<title>parse&#45;ok&#45;&gt;enrich&#45;r5</title>
-<path fill="none" stroke="lightblue" d="M1281.39,-681.32C1326.98,-675.15 1387.62,-663.5 1437.54,-641.9 1464.17,-630.37 1490.84,-611.9 1511.48,-595.72"/>
-<polygon fill="lightblue" stroke="lightblue" points="1513.42,-598.64 1519.04,-589.66 1509.05,-593.18 1513.42,-598.64"/>
-<text text-anchor="middle" x="1537.79" y="-628.6" font-family="Times,serif" font-size="14.00">5</text>
-<text text-anchor="middle" x="1537.79" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(97.004083ms)</text>
-</g>
-<!-- enrich&#45;r1 -->
-<g id="node13" class="node">
-<title>enrich&#45;r1</title>
-<ellipse fill="none" stroke="black" cx="1381.54" cy="-561.91" rx="74.95" ry="28.99"/>
-<text text-anchor="middle" x="1381.54" y="-565.11" font-family="Times,serif" font-size="14.00">enrich&#45;r1</text>
-<text text-anchor="middle" x="1381.54" y="-548.61" font-family="Times,serif" font-size="14.00">(113.554291ms)</text>
-</g>
-<!-- parse&#45;ok&#45;&gt;enrich&#45;r1 -->
-<g id="edge33" class="edge">
-<title>parse&#45;ok&#45;&gt;enrich&#45;r1</title>
-<path fill="none" stroke="lightblue" d="M1263.38,-668.04C1278.56,-660.89 1294.85,-652.04 1308.54,-641.9 1325.09,-629.63 1340.94,-613.26 1353.61,-598.61"/>
-<polygon fill="lightblue" stroke="lightblue" points="1355.93,-601.28 1359.71,-591.38 1350.58,-596.76 1355.93,-601.28"/>
-<text text-anchor="middle" x="1388.6" y="-628.6" font-family="Times,serif" font-size="14.00">9</text>
-<text text-anchor="middle" x="1388.6" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(97.021291ms)</text>
-</g>
-<!-- enrich&#45;r4 -->
-<g id="node14" class="node">
-<title>enrich&#45;r4</title>
-<ellipse fill="none" stroke="black" cx="1717.54" cy="-561.91" rx="74.95" ry="28.99"/>
-<text text-anchor="middle" x="1717.54" y="-565.11" font-family="Times,serif" font-size="14.00">enrich&#45;r4</text>
-<text text-anchor="middle" x="1717.54" y="-548.61" font-family="Times,serif" font-size="14.00">(101.109958ms)</text>
-</g>
-<!-- parse&#45;ok&#45;&gt;enrich&#45;r4 -->
-<g id="edge28" class="edge">
-<title>parse&#45;ok&#45;&gt;enrich&#45;r4</title>
-<path fill="none" stroke="lightblue" d="M1282.39,-682.91C1374.55,-675.64 1532.77,-660.91 1587.54,-641.9 1619.03,-630.96 1651.08,-611.6 1675.47,-594.79"/>
-<polygon fill="lightblue" stroke="lightblue" points="1677.36,-597.74 1683.53,-589.12 1673.33,-592.01 1677.36,-597.74"/>
-<text text-anchor="middle" x="1696.15" y="-628.6" font-family="Times,serif" font-size="14.00">11</text>
-<text text-anchor="middle" x="1696.15" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(97.031958ms)</text>
-</g>
-<!-- enrich&#45;r7 -->
-<g id="node17" class="node">
-<title>enrich&#45;r7</title>
-<ellipse fill="none" stroke="black" cx="541.54" cy="-561.91" rx="74.95" ry="28.99"/>
-<text text-anchor="middle" x="541.54" y="-565.11" font-family="Times,serif" font-size="14.00">enrich&#45;r7</text>
-<text text-anchor="middle" x="541.54" y="-548.61" font-family="Times,serif" font-size="14.00">(107.833834ms)</text>
-</g>
-<!-- parse&#45;ok&#45;&gt;enrich&#45;r7 -->
-<g id="edge31" class="edge">
-<title>parse&#45;ok&#45;&gt;enrich&#45;r7</title>
-<path fill="none" stroke="lightblue" d="M1143.56,-685.1C1021.66,-679.68 775.43,-666.08 692.79,-641.9 655.78,-631.07 617.31,-610.83 588.42,-593.55"/>
-<polygon fill="lightblue" stroke="lightblue" points="590.28,-590.59 579.92,-588.37 586.64,-596.56 590.28,-590.59"/>
-<text text-anchor="middle" x="738.16" y="-628.6" font-family="Times,serif" font-size="14.00">7</text>
-<text text-anchor="middle" x="738.16" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(96.988875ms)</text>
-</g>
-<!-- parse&#45;failed -->
 <g id="node8" class="node">
-<title>parse&#45;failed</title>
-<ellipse fill="none" stroke="black" cx="1595.54" cy="-688.89" rx="70.18" ry="28.99"/>
-<text text-anchor="middle" x="1595.54" y="-692.09" font-family="Times,serif" font-size="14.00">parse&#45;failed</text>
-<text text-anchor="middle" x="1595.54" y="-675.59" font-family="Times,serif" font-size="14.00">(95.388833ms)</text>
-</g>
-<!-- reject&#45;line -->
-<g id="node15" class="node">
-<title>reject&#45;line</title>
-<ellipse fill="none" stroke="black" cx="1938.54" cy="-485.92" rx="65.41" ry="28.99"/>
-<text text-anchor="middle" x="1938.54" y="-489.12" font-family="Times,serif" font-size="14.00">reject&#45;line</text>
-<text text-anchor="middle" x="1938.54" y="-472.62" font-family="Times,serif" font-size="14.00">(95.38825ms)</text>
-</g>
-<!-- parse&#45;failed&#45;&gt;reject&#45;line -->
-<g id="edge5" class="edge">
-<title>parse&#45;failed&#45;&gt;reject&#45;line</title>
-<path fill="none" stroke="lightblue" d="M1657.1,-674.65C1685.06,-667.23 1717.97,-656.49 1745.54,-641.9 1807.24,-609.22 1868.36,-555.6 1904.78,-520.78"/>
-<polygon fill="lightblue" stroke="lightblue" points="1907.21,-523.3 1911.97,-513.84 1902.34,-518.27 1907.21,-523.3"/>
-<text text-anchor="middle" x="1840.31" y="-628.6" font-family="Times,serif" font-size="14.00">2</text>
-<text text-anchor="middle" x="1840.31" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(95.364666ms)</text>
-</g>
-<!-- enrich&#45;r5&#45;&gt;enrich&#45;ok -->
-<g id="edge1" class="edge">
-<title>enrich&#45;r5&#45;&gt;enrich&#45;ok</title>
-<path fill="none" stroke="lightblue" d="M1545.44,-532.62C1540.44,-508.77 1529.61,-475.62 1506.54,-456.93 1481.61,-436.75 1404.2,-424.63 1342.24,-417.94"/>
-<polygon fill="lightblue" stroke="lightblue" points="1342.68,-414.47 1332.37,-416.91 1341.95,-421.43 1342.68,-414.47"/>
-<text text-anchor="middle" x="1589.02" y="-489.12" font-family="Times,serif" font-size="14.00">5</text>
-<text text-anchor="middle" x="1589.02" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(328.877875ms)</text>
-</g>
-<!-- enrich&#45;r5&#45;&gt;enrich&#45;failed -->
-<g id="edge2" class="edge">
-<title>enrich&#45;r5&#45;&gt;enrich&#45;failed</title>
-<path fill="none" stroke="lightblue" d="M1497.28,-540.84C1486.9,-537.61 1475.98,-534.74 1465.54,-532.91 1424.4,-525.73 747.65,-539.69 714.04,-514.91 692.15,-498.78 714.67,-475.2 694.54,-456.93 677.12,-441.13 624.35,-429.36 577.52,-421.68"/>
-<polygon fill="lightblue" stroke="lightblue" points="578.31,-418.26 567.89,-420.15 577.21,-425.18 578.31,-418.26"/>
-<text text-anchor="middle" x="762.79" y="-489.12" font-family="Times,serif" font-size="14.00">5</text>
-<text text-anchor="middle" x="762.79" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(328.875792ms)</text>
-</g>
-<!-- failed -->
-<g id="node10" class="node">
-<title>failed</title>
-<ellipse fill="none" stroke="black" cx="1457.54" cy="-28.99" rx="74.95" ry="28.99"/>
-<text text-anchor="middle" x="1457.54" y="-32.19" font-family="Times,serif" font-size="14.00">failed</text>
-<text text-anchor="middle" x="1457.54" y="-15.69" font-family="Times,serif" font-size="14.00">(329.425333ms)</text>
-</g>
-<!-- read -->
-<g id="node11" class="node">
-<title>read</title>
-<ellipse fill="none" stroke="black" cx="1292.54" cy="-942.85" rx="70.18" ry="28.99"/>
-<text text-anchor="middle" x="1292.54" y="-946.05" font-family="Times,serif" font-size="14.00">read</text>
-<text text-anchor="middle" x="1292.54" y="-929.55" font-family="Times,serif" font-size="14.00">(91.350625ms)</text>
-</g>
-<!-- parse -->
-<g id="node12" class="node">
-<title>parse</title>
-<ellipse fill="none" stroke="black" cx="1292.54" cy="-815.87" rx="70.18" ry="28.99"/>
-<text text-anchor="middle" x="1292.54" y="-819.07" font-family="Times,serif" font-size="14.00">parse</text>
-<text text-anchor="middle" x="1292.54" y="-802.57" font-family="Times,serif" font-size="14.00">(95.429208ms)</text>
-</g>
-<!-- read&#45;&gt;parse -->
-<g id="edge6" class="edge">
-<title>read&#45;&gt;parse</title>
-<path fill="none" stroke="lightblue" d="M1292.54,-913.49C1292.54,-896.63 1292.54,-874.99 1292.54,-856.47"/>
-<polygon fill="lightblue" stroke="lightblue" points="1296.04,-856.63 1292.54,-846.63 1289.04,-856.63 1296.04,-856.63"/>
-<text text-anchor="middle" x="1337.91" y="-882.56" font-family="Times,serif" font-size="14.00">60</text>
-<text text-anchor="middle" x="1337.91" y="-866.06" font-family="Times,serif" font-size="14.00"> &#160;(91.576541ms)</text>
+<title>parse&#45;ok</title>
+<ellipse fill="lightyellow" stroke="black" cx="1206.74" cy="-688.89" rx="70.18" ry="28.99"/>
+<text text-anchor="middle" x="1206.74" y="-692.09" font-family="Times,serif" font-size="14.00">parse&#45;ok</text>
+<text text-anchor="middle" x="1206.74" y="-675.59" font-family="Times,serif" font-size="14.00">(99.957625ms)</text>
 </g>
 <!-- parse&#45;&gt;parse&#45;ok -->
 <g id="edge9" class="edge">
 <title>parse&#45;&gt;parse&#45;ok</title>
-<path fill="none" stroke="lightblue" d="M1264.27,-789.06C1258.36,-782.82 1252.5,-775.91 1247.79,-768.88 1239.45,-756.44 1232.39,-741.63 1226.89,-728.22"/>
-<polygon fill="lightblue" stroke="lightblue" points="1230.27,-727.27 1223.36,-719.24 1223.76,-729.83 1230.27,-727.27"/>
-<text text-anchor="middle" x="1293.16" y="-755.58" font-family="Times,serif" font-size="14.00">60</text>
-<text text-anchor="middle" x="1293.16" y="-739.08" font-family="Times,serif" font-size="14.00"> &#160;(95.350167ms)</text>
+<path fill="none" stroke="lightblue" d="M1268.41,-787.44C1257.19,-769.7 1242.45,-746.37 1230.19,-726.98"/>
+<polygon fill="lightblue" stroke="lightblue" points="1233.15,-725.11 1224.85,-718.53 1227.23,-728.85 1233.15,-725.11"/>
+<text text-anchor="middle" x="1301.02" y="-755.58" font-family="Times,serif" font-size="14.00">60</text>
+<text text-anchor="middle" x="1301.02" y="-739.08" font-family="Times,serif" font-size="14.00"> &#160;(93.756167ms)</text>
+</g>
+<!-- parse&#45;failed -->
+<g id="node9" class="node">
+<title>parse&#45;failed</title>
+<ellipse fill="none" stroke="black" cx="1593.74" cy="-688.89" rx="70.18" ry="28.99"/>
+<text text-anchor="middle" x="1593.74" y="-692.09" font-family="Times,serif" font-size="14.00">parse&#45;failed</text>
+<text text-anchor="middle" x="1593.74" y="-675.59" font-family="Times,serif" font-size="14.00">(93.892834ms)</text>
 </g>
 <!-- parse&#45;&gt;parse&#45;failed -->
 <g id="edge10" class="edge">
 <title>parse&#45;&gt;parse&#45;failed</title>
-<path fill="none" stroke="lightblue" d="M1341.56,-794.65C1394.58,-772.78 1479.14,-737.9 1535.96,-714.46"/>
-<polygon fill="lightblue" stroke="lightblue" points="1537.28,-717.7 1545.19,-710.66 1534.61,-711.23 1537.28,-717.7"/>
-<text text-anchor="middle" x="1525.46" y="-755.58" font-family="Times,serif" font-size="14.00">60</text>
-<text text-anchor="middle" x="1525.46" y="-739.08" font-family="Times,serif" font-size="14.00"> &#160;(95.367875ms)</text>
+<path fill="none" stroke="lightblue" d="M1334.89,-794.93C1389.01,-772.97 1476.04,-737.65 1534.04,-714.11"/>
+<polygon fill="lightblue" stroke="lightblue" points="1535.17,-717.43 1543.12,-710.43 1532.54,-710.95 1535.17,-717.43"/>
+<text text-anchor="middle" x="1521.76" y="-755.58" font-family="Times,serif" font-size="14.00">60</text>
+<text text-anchor="middle" x="1521.76" y="-739.08" font-family="Times,serif" font-size="14.00"> &#160;(93.812792ms)</text>
 </g>
-<!-- enrich&#45;r1&#45;&gt;enrich&#45;ok -->
-<g id="edge16" class="edge">
-<title>enrich&#45;r1&#45;&gt;enrich&#45;ok</title>
-<path fill="none" stroke="lightblue" d="M1395.15,-533.14C1404.06,-510.56 1411.41,-478.95 1395.54,-456.93 1382.46,-438.79 1361.92,-427.7 1340.65,-420.95"/>
-<polygon fill="lightblue" stroke="lightblue" points="1341.87,-417.65 1331.29,-418.3 1339.96,-424.39 1341.87,-417.65"/>
-<text text-anchor="middle" x="1453.59" y="-489.12" font-family="Times,serif" font-size="14.00">9</text>
-<text text-anchor="middle" x="1453.59" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(113.508083ms)</text>
+<!-- enrich&#45;r5 -->
+<g id="node2" class="node">
+<title>enrich&#45;r5</title>
+<ellipse fill="none" stroke="black" cx="554.74" cy="-561.91" rx="74.95" ry="28.99"/>
+<text text-anchor="middle" x="554.74" y="-565.11" font-family="Times,serif" font-size="14.00">enrich&#45;r5</text>
+<text text-anchor="middle" x="554.74" y="-548.61" font-family="Times,serif" font-size="14.00">(106.311667ms)</text>
 </g>
-<!-- enrich&#45;r1&#45;&gt;enrich&#45;failed -->
-<g id="edge17" class="edge">
-<title>enrich&#45;r1&#45;&gt;enrich&#45;failed</title>
-<path fill="none" stroke="lightblue" d="M1329.28,-540.86C1318.9,-537.63 1307.98,-534.75 1297.54,-532.91 1260.3,-526.37 648.24,-536.62 617.29,-514.91 594.62,-499.02 613.51,-477.09 594.54,-456.93 585.8,-447.64 574.81,-440.06 563.37,-433.93"/>
-<polygon fill="lightblue" stroke="lightblue" points="565.11,-430.88 554.59,-429.58 562,-437.15 565.11,-430.88"/>
-<text text-anchor="middle" x="655.91" y="-489.12" font-family="Times,serif" font-size="14.00">9</text>
-<text text-anchor="middle" x="655.91" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(113.506ms)</text>
+<!-- enrich&#45;failed -->
+<g id="node3" class="node">
+<title>enrich&#45;failed</title>
+<ellipse fill="none" stroke="black" cx="1328.74" cy="-409.94" rx="74.95" ry="28.99"/>
+<text text-anchor="middle" x="1328.74" y="-413.14" font-family="Times,serif" font-size="14.00">enrich&#45;failed</text>
+<text text-anchor="middle" x="1328.74" y="-396.64" font-family="Times,serif" font-size="14.00">(311.320958ms)</text>
 </g>
-<!-- enrich&#45;r4&#45;&gt;enrich&#45;ok -->
-<g id="edge11" class="edge">
-<title>enrich&#45;r4&#45;&gt;enrich&#45;ok</title>
-<path fill="none" stroke="lightblue" d="M1738.27,-533.85C1753.27,-510.79 1767.81,-478.1 1748.54,-456.93 1721.89,-427.68 1477.7,-416.69 1344.04,-412.84"/>
-<polygon fill="lightblue" stroke="lightblue" points="1344.25,-409.35 1334.15,-412.57 1344.05,-416.35 1344.25,-409.35"/>
-<text text-anchor="middle" x="1806.53" y="-489.12" font-family="Times,serif" font-size="14.00">11</text>
-<text text-anchor="middle" x="1806.53" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(101.053083ms)</text>
-</g>
-<!-- enrich&#45;r4&#45;&gt;enrich&#45;failed -->
-<g id="edge12" class="edge">
-<title>enrich&#45;r4&#45;&gt;enrich&#45;failed</title>
-<path fill="none" stroke="lightblue" d="M1685.47,-535.24C1678.93,-529.04 1672.47,-522.11 1667.29,-514.91 1650.82,-492.03 1664.88,-472.75 1641.54,-456.93 1620,-442.33 1199.53,-439.97 1173.54,-438.93 960.57,-430.44 710,-419.97 581.34,-414.56"/>
-<polygon fill="lightblue" stroke="lightblue" points="581.68,-411.07 571.54,-414.15 581.38,-418.06 581.68,-411.07"/>
-<text text-anchor="middle" x="1705.91" y="-489.12" font-family="Times,serif" font-size="14.00">11</text>
-<text text-anchor="middle" x="1705.91" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(101.051ms)</text>
-</g>
-<!-- step8&#45;merge -->
-<g id="node21" class="node">
-<title>step8&#45;merge</title>
-<ellipse fill="none" stroke="black" cx="1541.54" cy="-155.97" rx="65.41" ry="28.99"/>
-<text text-anchor="middle" x="1541.54" y="-159.17" font-family="Times,serif" font-size="14.00">step8&#45;merge</text>
-<text text-anchor="middle" x="1541.54" y="-142.67" font-family="Times,serif" font-size="14.00">(329.3715ms)</text>
-</g>
-<!-- reject&#45;line&#45;&gt;step8&#45;merge -->
-<g id="edge24" class="edge">
-<title>reject&#45;line&#45;&gt;step8&#45;merge</title>
-<path fill="none" stroke="lightblue" d="M1908.37,-460C1837.37,-401.35 1659.75,-254.62 1580.63,-189.26"/>
-<polygon fill="lightblue" stroke="lightblue" points="1583.03,-186.71 1573.09,-183.04 1578.58,-192.11 1583.03,-186.71"/>
-<text text-anchor="middle" x="1833.7" y="-349.65" font-family="Times,serif" font-size="14.00">2</text>
-<text text-anchor="middle" x="1833.7" y="-333.15" font-family="Times,serif" font-size="14.00"> &#160;(95.232292ms)</text>
-</g>
-<!-- write&#45;rejected -->
-<g id="node16" class="node">
-<title>write&#45;rejected</title>
-<ellipse fill="none" stroke="black" cx="1625.54" cy="-28.99" rx="74.95" ry="28.99"/>
-<text text-anchor="middle" x="1625.54" y="-32.19" font-family="Times,serif" font-size="14.00">write&#45;rejected</text>
-<text text-anchor="middle" x="1625.54" y="-15.69" font-family="Times,serif" font-size="14.00">(329.680917ms)</text>
-</g>
-<!-- enrich&#45;r7&#45;&gt;enrich&#45;ok -->
-<g id="edge20" class="edge">
-<title>enrich&#45;r7&#45;&gt;enrich&#45;ok</title>
-<path fill="none" stroke="lightblue" d="M594.81,-541.14C604.9,-537.97 615.46,-535.04 625.54,-532.91 667.03,-524.15 782.3,-541.26 815.54,-514.91 836.84,-498.02 813.85,-473.97 835.04,-456.93 860.7,-436.29 1056.1,-422.07 1171.98,-415.35"/>
-<polygon fill="lightblue" stroke="lightblue" points="1171.98,-418.86 1181.77,-414.79 1171.58,-411.87 1171.98,-418.86"/>
-<text text-anchor="middle" x="883.79" y="-489.12" font-family="Times,serif" font-size="14.00">7</text>
-<text text-anchor="middle" x="883.79" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(107.820042ms)</text>
-</g>
-<!-- enrich&#45;r7&#45;&gt;enrich&#45;failed -->
-<g id="edge21" class="edge">
-<title>enrich&#45;r7&#45;&gt;enrich&#45;failed</title>
-<path fill="none" stroke="lightblue" d="M466.46,-559.87C327.83,-557.16 43.05,-547.65 13.04,-514.91 -4.38,-495.92 -4.3,-476 13.04,-456.93 39.11,-428.25 277.6,-417.03 409.23,-412.99"/>
-<polygon fill="lightblue" stroke="lightblue" points="409.06,-416.5 418.95,-412.7 408.85,-409.5 409.06,-416.5"/>
-<text text-anchor="middle" x="61.79" y="-489.12" font-family="Times,serif" font-size="14.00">7</text>
-<text text-anchor="middle" x="61.79" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(107.817959ms)</text>
-</g>
-<!-- enrich&#45;ok&#45;&gt;write -->
-<g id="edge3" class="edge">
-<title>enrich&#45;ok&#45;&gt;write</title>
-<path fill="none" stroke="lightblue" d="M1274.87,-381.51C1286.09,-363.77 1300.83,-340.44 1313.09,-321.05"/>
-<polygon fill="lightblue" stroke="lightblue" points="1316.05,-322.92 1318.43,-312.6 1310.13,-319.18 1316.05,-322.92"/>
-<text text-anchor="middle" x="1355.19" y="-349.65" font-family="Times,serif" font-size="14.00">55</text>
-<text text-anchor="middle" x="1355.19" y="-333.15" font-family="Times,serif" font-size="14.00"> &#160;(329.395125ms)</text>
-</g>
-<!-- enrich&#45;ok&#45;&gt;done -->
+<!-- enrich&#45;r5&#45;&gt;enrich&#45;failed -->
 <g id="edge4" class="edge">
-<title>enrich&#45;ok&#45;&gt;done</title>
-<path fill="none" stroke="lightblue" d="M1210.22,-387.17C1200.77,-380.68 1191.95,-372.66 1186.04,-362.95 1178.94,-351.3 1176.22,-336.85 1175.54,-323.5"/>
-<polygon fill="lightblue" stroke="lightblue" points="1179.04,-323.63 1175.43,-313.67 1172.04,-323.71 1179.04,-323.63"/>
-<text text-anchor="middle" x="1234.79" y="-349.65" font-family="Times,serif" font-size="14.00">55</text>
-<text text-anchor="middle" x="1234.79" y="-333.15" font-family="Times,serif" font-size="14.00"> &#160;(329.352084ms)</text>
+<title>enrich&#45;r5&#45;&gt;enrich&#45;failed</title>
+<path fill="none" stroke="lightblue" d="M608.02,-541.17C618.12,-538 628.67,-535.06 638.74,-532.91 678.93,-524.37 790.59,-540.49 822.74,-514.91 844.02,-497.99 820.94,-473.82 842.24,-456.93 872.87,-432.65 1111.43,-419.5 1242.74,-414.03"/>
+<polygon fill="lightblue" stroke="lightblue" points="1242.58,-417.54 1252.43,-413.63 1242.3,-410.55 1242.58,-417.54"/>
+<text text-anchor="middle" x="890.99" y="-489.12" font-family="Times,serif" font-size="14.00">1</text>
+<text text-anchor="middle" x="890.99" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(106.260958ms)</text>
+</g>
+<!-- enrich&#45;ok -->
+<g id="node13" class="node">
+<title>enrich&#45;ok</title>
+<ellipse fill="none" stroke="black" cx="421.74" cy="-409.94" rx="74.95" ry="28.99"/>
+<text text-anchor="middle" x="421.74" y="-413.14" font-family="Times,serif" font-size="14.00">enrich&#45;ok</text>
+<text text-anchor="middle" x="421.74" y="-396.64" font-family="Times,serif" font-size="14.00">(309.822542ms)</text>
+</g>
+<!-- enrich&#45;r5&#45;&gt;enrich&#45;ok -->
+<g id="edge3" class="edge">
+<title>enrich&#45;r5&#45;&gt;enrich&#45;ok</title>
+<path fill="none" stroke="lightblue" d="M479.71,-560.04C338.35,-557.63 43.93,-548.58 12.99,-514.91 -4.44,-495.94 -4.18,-476.14 12.99,-456.93 34.1,-433.32 222.25,-420.34 335.79,-414.61"/>
+<polygon fill="lightblue" stroke="lightblue" points="335.89,-418.1 345.7,-414.11 335.54,-411.11 335.89,-418.1"/>
+<text text-anchor="middle" x="58.37" y="-489.12" font-family="Times,serif" font-size="14.00">1</text>
+<text text-anchor="middle" x="58.37" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(106.42975ms)</text>
 </g>
 <!-- reject&#45;order -->
-<g id="node20" class="node">
+<g id="node5" class="node">
 <title>reject&#45;order</title>
-<ellipse fill="none" stroke="black" cx="915.54" cy="-282.96" rx="74.95" ry="28.99"/>
-<text text-anchor="middle" x="915.54" y="-286.16" font-family="Times,serif" font-size="14.00">reject&#45;order</text>
-<text text-anchor="middle" x="915.54" y="-269.66" font-family="Times,serif" font-size="14.00">(329.351708ms)</text>
+<ellipse fill="none" stroke="black" cx="1454.74" cy="-282.96" rx="65.41" ry="28.99"/>
+<text text-anchor="middle" x="1454.74" y="-286.16" font-family="Times,serif" font-size="14.00">reject&#45;order</text>
+<text text-anchor="middle" x="1454.74" y="-269.66" font-family="Times,serif" font-size="14.00">(311.2335ms)</text>
 </g>
 <!-- enrich&#45;failed&#45;&gt;reject&#45;order -->
-<g id="edge15" class="edge">
+<g id="edge32" class="edge">
 <title>enrich&#45;failed&#45;&gt;reject&#45;order</title>
-<path fill="none" stroke="lightblue" d="M553.94,-391.56C630.44,-368.8 764.41,-328.93 846.04,-304.64"/>
-<polygon fill="lightblue" stroke="lightblue" points="846.92,-308.03 855.51,-301.82 844.92,-301.32 846.92,-308.03"/>
-<text text-anchor="middle" x="794.13" y="-349.65" font-family="Times,serif" font-size="14.00">3</text>
-<text text-anchor="middle" x="794.13" y="-333.15" font-family="Times,serif" font-size="14.00"> &#160;(329.207ms)</text>
+<path fill="none" stroke="lightblue" d="M1355.47,-382.43C1374.39,-363.67 1399.93,-338.33 1420.37,-318.06"/>
+<polygon fill="lightblue" stroke="lightblue" points="1422.78,-320.59 1427.42,-311.06 1417.85,-315.62 1422.78,-320.59"/>
+<text text-anchor="middle" x="1455.49" y="-349.65" font-family="Times,serif" font-size="14.00">3</text>
+<text text-anchor="middle" x="1455.49" y="-333.15" font-family="Times,serif" font-size="14.00"> &#160;(311.545875ms)</text>
 </g>
-<!-- reject&#45;order&#45;&gt;step8&#45;merge -->
-<g id="edge25" class="edge">
-<title>reject&#45;order&#45;&gt;step8&#45;merge</title>
-<path fill="none" stroke="lightblue" d="M981.64,-268.76C1100.66,-245 1349.89,-195.24 1471.63,-170.93"/>
-<polygon fill="lightblue" stroke="lightblue" points="1472.04,-174.42 1481.16,-169.03 1470.67,-167.55 1472.04,-174.42"/>
-<text text-anchor="middle" x="1351.77" y="-222.67" font-family="Times,serif" font-size="14.00">3</text>
-<text text-anchor="middle" x="1351.77" y="-206.17" font-family="Times,serif" font-size="14.00"> &#160;(329.284125ms)</text>
+<!-- batch -->
+<g id="node4" class="node">
+<title>batch</title>
+<ellipse fill="none" stroke="black" cx="310.74" cy="-282.96" rx="74.95" ry="28.99"/>
+<text text-anchor="middle" x="310.74" y="-286.16" font-family="Times,serif" font-size="14.00">batch</text>
+<text text-anchor="middle" x="310.74" y="-269.66" font-family="Times,serif" font-size="14.00">(309.694208ms)</text>
 </g>
-<!-- step8&#45;merge&#45;&gt;failed -->
-<g id="edge8" class="edge">
-<title>step8&#45;merge&#45;&gt;failed</title>
-<path fill="none" stroke="lightblue" d="M1498.29,-134.08C1488.29,-127.36 1478.66,-119 1472.04,-108.98 1464.43,-97.47 1460.53,-83.04 1458.62,-69.69"/>
-<polygon fill="lightblue" stroke="lightblue" points="1462.11,-69.4 1457.57,-59.82 1455.15,-70.14 1462.11,-69.4"/>
-<text text-anchor="middle" x="1520.79" y="-95.68" font-family="Times,serif" font-size="14.00">5</text>
-<text text-anchor="middle" x="1520.79" y="-79.18" font-family="Times,serif" font-size="14.00"> &#160;(329.346958ms)</text>
+<!-- write -->
+<g id="node21" class="node">
+<title>write</title>
+<ellipse fill="none" stroke="black" cx="310.74" cy="-155.97" rx="74.95" ry="28.99"/>
+<text text-anchor="middle" x="310.74" y="-159.17" font-family="Times,serif" font-size="14.00">write</text>
+<text text-anchor="middle" x="310.74" y="-142.67" font-family="Times,serif" font-size="14.00">(310.596708ms)</text>
 </g>
-<!-- step8&#45;merge&#45;&gt;write&#45;rejected -->
+<!-- batch&#45;&gt;write -->
+<g id="edge5" class="edge">
+<title>batch&#45;&gt;write</title>
+<path fill="none" stroke="lightblue" d="M310.74,-253.6C310.74,-236.74 310.74,-215.1 310.74,-196.57"/>
+<polygon fill="lightblue" stroke="lightblue" points="314.24,-196.74 310.74,-186.74 307.24,-196.74 314.24,-196.74"/>
+<text text-anchor="middle" x="359.49" y="-222.67" font-family="Times,serif" font-size="14.00">7</text>
+<text text-anchor="middle" x="359.49" y="-206.17" font-family="Times,serif" font-size="14.00"> &#160;(309.648625ms)</text>
+</g>
+<!-- step9&#45;merge -->
+<g id="node6" class="node">
+<title>step9&#45;merge</title>
+<ellipse fill="none" stroke="black" cx="1638.74" cy="-155.97" rx="74.95" ry="28.99"/>
+<text text-anchor="middle" x="1638.74" y="-159.17" font-family="Times,serif" font-size="14.00">step9&#45;merge</text>
+<text text-anchor="middle" x="1638.74" y="-142.67" font-family="Times,serif" font-size="14.00">(311.285417ms)</text>
+</g>
+<!-- reject&#45;order&#45;&gt;step9&#45;merge -->
+<g id="edge16" class="edge">
+<title>reject&#45;order&#45;&gt;step9&#45;merge</title>
+<path fill="none" stroke="lightblue" d="M1489.79,-258.15C1519.11,-238.24 1561.16,-209.67 1593.11,-187.97"/>
+<polygon fill="lightblue" stroke="lightblue" points="1594.7,-191.12 1601.01,-182.61 1590.77,-185.33 1594.7,-191.12"/>
+<text text-anchor="middle" x="1617.39" y="-222.67" font-family="Times,serif" font-size="14.00">3</text>
+<text text-anchor="middle" x="1617.39" y="-206.17" font-family="Times,serif" font-size="14.00"> &#160;(311.199167ms)</text>
+</g>
+<!-- failed -->
+<g id="node7" class="node">
+<title>failed</title>
+<ellipse fill="none" stroke="black" cx="1554.74" cy="-28.99" rx="74.95" ry="28.99"/>
+<text text-anchor="middle" x="1554.74" y="-32.19" font-family="Times,serif" font-size="14.00">failed</text>
+<text text-anchor="middle" x="1554.74" y="-15.69" font-family="Times,serif" font-size="14.00">(311.320084ms)</text>
+</g>
+<!-- step9&#45;merge&#45;&gt;failed -->
 <g id="edge7" class="edge">
-<title>step8&#45;merge&#45;&gt;write&#45;rejected</title>
-<path fill="none" stroke="lightblue" d="M1559.76,-127.85C1571.73,-110.04 1587.55,-86.52 1600.67,-66.99"/>
-<polygon fill="lightblue" stroke="lightblue" points="1603.54,-69 1606.21,-58.75 1597.73,-65.09 1603.54,-69"/>
-<text text-anchor="middle" x="1632.16" y="-95.68" font-family="Times,serif" font-size="14.00">5</text>
-<text text-anchor="middle" x="1632.16" y="-79.18" font-family="Times,serif" font-size="14.00"> &#160;(329.634ms)</text>
+<title>step9&#45;merge&#45;&gt;failed</title>
+<path fill="none" stroke="lightblue" d="M1593.33,-132.6C1584.12,-126.14 1575.39,-118.28 1569.24,-108.98 1561.63,-97.47 1557.74,-83.04 1555.83,-69.69"/>
+<polygon fill="lightblue" stroke="lightblue" points="1559.32,-69.4 1554.78,-59.82 1552.36,-70.14 1559.32,-69.4"/>
+<text text-anchor="middle" x="1617.99" y="-95.68" font-family="Times,serif" font-size="14.00">5</text>
+<text text-anchor="middle" x="1617.99" y="-79.18" font-family="Times,serif" font-size="14.00"> &#160;(311.275417ms)</text>
+</g>
+<!-- write&#45;rejected -->
+<g id="node17" class="node">
+<title>write&#45;rejected</title>
+<ellipse fill="none" stroke="black" cx="1722.74" cy="-28.99" rx="74.95" ry="28.99"/>
+<text text-anchor="middle" x="1722.74" y="-32.19" font-family="Times,serif" font-size="14.00">write&#45;rejected</text>
+<text text-anchor="middle" x="1722.74" y="-15.69" font-family="Times,serif" font-size="14.00">(310.835584ms)</text>
+</g>
+<!-- step9&#45;merge&#45;&gt;write&#45;rejected -->
+<g id="edge6" class="edge">
+<title>step9&#45;merge&#45;&gt;write&#45;rejected</title>
+<path fill="none" stroke="lightblue" d="M1657.18,-127.55C1669.16,-109.72 1684.92,-86.26 1697.99,-66.82"/>
+<polygon fill="lightblue" stroke="lightblue" points="1700.84,-68.86 1703.51,-58.61 1695.03,-64.96 1700.84,-68.86"/>
+<text text-anchor="middle" x="1739.49" y="-95.68" font-family="Times,serif" font-size="14.00">5</text>
+<text text-anchor="middle" x="1739.49" y="-79.18" font-family="Times,serif" font-size="14.00"> &#160;(310.816542ms)</text>
+</g>
+<!-- parse&#45;ok&#45;&gt;enrich&#45;r5 -->
+<g id="edge20" class="edge">
+<title>parse&#45;ok&#45;&gt;enrich&#45;r5</title>
+<path fill="none" stroke="lightblue" d="M1136.68,-686.02C1012.61,-682.03 759.51,-670.55 676.24,-641.9 646.34,-631.61 616.52,-612.38 593.9,-595.47"/>
+<polygon fill="lightblue" stroke="lightblue" points="596.25,-592.86 586.18,-589.57 591.99,-598.42 596.25,-592.86"/>
+<text text-anchor="middle" x="724.99" y="-628.6" font-family="Times,serif" font-size="14.00">1</text>
+<text text-anchor="middle" x="724.99" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(100.276375ms)</text>
+</g>
+<!-- enrich&#45;r2 -->
+<g id="node10" class="node">
+<title>enrich&#45;r2</title>
+<ellipse fill="none" stroke="black" cx="722.74" cy="-561.91" rx="74.95" ry="28.99"/>
+<text text-anchor="middle" x="722.74" y="-565.11" font-family="Times,serif" font-size="14.00">enrich&#45;r2</text>
+<text text-anchor="middle" x="722.74" y="-548.61" font-family="Times,serif" font-size="14.00">(105.838708ms)</text>
+</g>
+<!-- parse&#45;ok&#45;&gt;enrich&#45;r2 -->
+<g id="edge17" class="edge">
+<title>parse&#45;ok&#45;&gt;enrich&#45;r2</title>
+<path fill="none" stroke="lightblue" d="M1137.33,-683.58C1044.46,-677.11 885.17,-663.29 830.99,-641.9 804.54,-631.45 778.66,-612.96 758.84,-596.5"/>
+<polygon fill="lightblue" stroke="lightblue" points="761.21,-593.92 751.33,-590.09 756.67,-599.25 761.21,-593.92"/>
+<text text-anchor="middle" x="876.37" y="-628.6" font-family="Times,serif" font-size="14.00">7</text>
+<text text-anchor="middle" x="876.37" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(99.855708ms)</text>
+</g>
+<!-- enrich&#45;r3 -->
+<g id="node11" class="node">
+<title>enrich&#45;r3</title>
+<ellipse fill="none" stroke="black" cx="1374.74" cy="-561.91" rx="74.95" ry="28.99"/>
+<text text-anchor="middle" x="1374.74" y="-565.11" font-family="Times,serif" font-size="14.00">enrich&#45;r3</text>
+<text text-anchor="middle" x="1374.74" y="-548.61" font-family="Times,serif" font-size="14.00">(120.669625ms)</text>
+</g>
+<!-- parse&#45;ok&#45;&gt;enrich&#45;r3 -->
+<g id="edge18" class="edge">
+<title>parse&#45;ok&#45;&gt;enrich&#45;r3</title>
+<path fill="none" stroke="lightblue" d="M1259.59,-669.43C1276.21,-662.26 1294.04,-653.05 1308.74,-641.9 1324.31,-630.09 1338.61,-613.96 1349.9,-599.36"/>
+<polygon fill="lightblue" stroke="lightblue" points="1352.42,-601.83 1355.61,-591.72 1346.81,-597.63 1352.42,-601.83"/>
+<text text-anchor="middle" x="1389.62" y="-628.6" font-family="Times,serif" font-size="14.00">11</text>
+<text text-anchor="middle" x="1389.62" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(100.109041ms)</text>
+</g>
+<!-- enrich&#45;r6 -->
+<g id="node12" class="node">
+<title>enrich&#45;r6</title>
+<ellipse fill="none" stroke="black" cx="1038.74" cy="-561.91" rx="74.95" ry="28.99"/>
+<text text-anchor="middle" x="1038.74" y="-565.11" font-family="Times,serif" font-size="14.00">enrich&#45;r6</text>
+<text text-anchor="middle" x="1038.74" y="-548.61" font-family="Times,serif" font-size="14.00">(100.430708ms)</text>
+</g>
+<!-- parse&#45;ok&#45;&gt;enrich&#45;r6 -->
+<g id="edge21" class="edge">
+<title>parse&#45;ok&#45;&gt;enrich&#45;r6</title>
+<path fill="none" stroke="lightblue" d="M1154.19,-669.36C1137.65,-662.19 1119.89,-652.99 1105.24,-641.9 1089.62,-630.06 1075.22,-613.93 1063.84,-599.33"/>
+<polygon fill="lightblue" stroke="lightblue" points="1066.89,-597.57 1058.07,-591.7 1061.31,-601.79 1066.89,-597.57"/>
+<text text-anchor="middle" x="1153.99" y="-628.6" font-family="Times,serif" font-size="14.00">15</text>
+<text text-anchor="middle" x="1153.99" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(100.353041ms)</text>
+</g>
+<!-- enrich&#45;r1 -->
+<g id="node15" class="node">
+<title>enrich&#45;r1</title>
+<ellipse fill="none" stroke="black" cx="1542.74" cy="-561.91" rx="74.95" ry="28.99"/>
+<text text-anchor="middle" x="1542.74" y="-565.11" font-family="Times,serif" font-size="14.00">enrich&#45;r1</text>
+<text text-anchor="middle" x="1542.74" y="-548.61" font-family="Times,serif" font-size="14.00">(106.425834ms)</text>
+</g>
+<!-- parse&#45;ok&#45;&gt;enrich&#45;r1 -->
+<g id="edge24" class="edge">
+<title>parse&#45;ok&#45;&gt;enrich&#45;r1</title>
+<path fill="none" stroke="lightblue" d="M1276.01,-683.08C1324.5,-677.67 1389.83,-666.2 1442.74,-641.9 1466.76,-630.87 1490.14,-612.93 1508.24,-596.94"/>
+<polygon fill="lightblue" stroke="lightblue" points="1510.51,-599.61 1515.56,-590.3 1505.81,-594.42 1510.51,-599.61"/>
+<text text-anchor="middle" x="1541.18" y="-628.6" font-family="Times,serif" font-size="14.00">9</text>
+<text text-anchor="middle" x="1541.18" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(100.239125ms)</text>
+</g>
+<!-- enrich&#45;r7 -->
+<g id="node16" class="node">
+<title>enrich&#45;r7</title>
+<ellipse fill="none" stroke="black" cx="1710.74" cy="-561.91" rx="74.95" ry="28.99"/>
+<text text-anchor="middle" x="1710.74" y="-565.11" font-family="Times,serif" font-size="14.00">enrich&#45;r7</text>
+<text text-anchor="middle" x="1710.74" y="-548.61" font-family="Times,serif" font-size="14.00">(309.890875ms)</text>
+</g>
+<!-- parse&#45;ok&#45;&gt;enrich&#45;r7 -->
+<g id="edge22" class="edge">
+<title>parse&#45;ok&#45;&gt;enrich&#45;r7</title>
+<path fill="none" stroke="lightblue" d="M1276.11,-683.58C1371.32,-677 1537.15,-662.95 1593.74,-641.9 1622.29,-631.28 1650.68,-612.36 1672.35,-595.7"/>
+<polygon fill="lightblue" stroke="lightblue" points="1674.33,-598.6 1680.02,-589.67 1670,-593.1 1674.33,-598.6"/>
+<text text-anchor="middle" x="1700" y="-628.6" font-family="Times,serif" font-size="14.00">6</text>
+<text text-anchor="middle" x="1700" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(100.550041ms)</text>
+</g>
+<!-- enrich&#45;r4 -->
+<g id="node19" class="node">
+<title>enrich&#45;r4</title>
+<ellipse fill="none" stroke="black" cx="880.74" cy="-561.91" rx="65.41" ry="28.99"/>
+<text text-anchor="middle" x="880.74" y="-565.11" font-family="Times,serif" font-size="14.00">enrich&#45;r4</text>
+<text text-anchor="middle" x="880.74" y="-548.61" font-family="Times,serif" font-size="14.00">(100.3045ms)</text>
+</g>
+<!-- parse&#45;ok&#45;&gt;enrich&#45;r4 -->
+<g id="edge19" class="edge">
+<title>parse&#45;ok&#45;&gt;enrich&#45;r4</title>
+<path fill="none" stroke="lightblue" d="M1137.25,-683.86C1088.68,-678.81 1023.44,-667.45 971.24,-641.9 949.07,-631.04 928.06,-613.34 911.87,-597.44"/>
+<polygon fill="lightblue" stroke="lightblue" points="914.44,-595.07 904.92,-590.41 909.46,-599.99 914.44,-595.07"/>
+<text text-anchor="middle" x="1019.99" y="-628.6" font-family="Times,serif" font-size="14.00">8</text>
+<text text-anchor="middle" x="1019.99" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(100.100208ms)</text>
+</g>
+<!-- enrich&#45;r8 -->
+<g id="node20" class="node">
+<title>enrich&#45;r8</title>
+<ellipse fill="none" stroke="black" cx="1206.74" cy="-561.91" rx="74.95" ry="28.99"/>
+<text text-anchor="middle" x="1206.74" y="-565.11" font-family="Times,serif" font-size="14.00">enrich&#45;r8</text>
+<text text-anchor="middle" x="1206.74" y="-548.61" font-family="Times,serif" font-size="14.00">(221.477459ms)</text>
+</g>
+<!-- parse&#45;ok&#45;&gt;enrich&#45;r8 -->
+<g id="edge23" class="edge">
+<title>parse&#45;ok&#45;&gt;enrich&#45;r8</title>
+<path fill="none" stroke="lightblue" d="M1206.74,-659.53C1206.74,-642.67 1206.74,-621.03 1206.74,-602.5"/>
+<polygon fill="lightblue" stroke="lightblue" points="1210.24,-602.67 1206.74,-592.67 1203.24,-602.67 1210.24,-602.67"/>
+<text text-anchor="middle" x="1255.49" y="-628.6" font-family="Times,serif" font-size="14.00">1</text>
+<text text-anchor="middle" x="1255.49" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(100.067125ms)</text>
+</g>
+<!-- reject&#45;line -->
+<g id="node14" class="node">
+<title>reject&#45;line</title>
+<ellipse fill="none" stroke="black" cx="1938.74" cy="-485.92" rx="65.41" ry="28.99"/>
+<text text-anchor="middle" x="1938.74" y="-489.12" font-family="Times,serif" font-size="14.00">reject&#45;line</text>
+<text text-anchor="middle" x="1938.74" y="-472.62" font-family="Times,serif" font-size="14.00">(94.52225ms)</text>
+</g>
+<!-- parse&#45;failed&#45;&gt;reject&#45;line -->
+<g id="edge31" class="edge">
+<title>parse&#45;failed&#45;&gt;reject&#45;line</title>
+<path fill="none" stroke="lightblue" d="M1656.82,-675.97C1686.98,-668.72 1722.92,-657.73 1752.74,-641.9 1813.06,-609.87 1871.74,-556.07 1906.56,-521.04"/>
+<polygon fill="lightblue" stroke="lightblue" points="1908.89,-523.66 1913.4,-514.07 1903.9,-518.75 1908.89,-523.66"/>
+<text text-anchor="middle" x="1846.71" y="-628.6" font-family="Times,serif" font-size="14.00">2</text>
+<text text-anchor="middle" x="1846.71" y="-612.1" font-family="Times,serif" font-size="14.00"> &#160;(94.38975ms)</text>
+</g>
+<!-- enrich&#45;r2&#45;&gt;enrich&#45;failed -->
+<g id="edge34" class="edge">
+<title>enrich&#45;r2&#45;&gt;enrich&#45;failed</title>
+<path fill="none" stroke="lightblue" d="M776.53,-541.3C786.48,-538.15 796.86,-535.19 806.74,-532.91 836.67,-526.03 920.03,-534.42 943.74,-514.91 964.74,-497.64 942.2,-474.15 963.24,-456.93 1004.62,-423.07 1147.87,-413.82 1242.26,-411.48"/>
+<polygon fill="lightblue" stroke="lightblue" points="1242.09,-414.98 1252.01,-411.26 1241.93,-407.99 1242.09,-414.98"/>
+<text text-anchor="middle" x="1011.99" y="-489.12" font-family="Times,serif" font-size="14.00">7</text>
+<text text-anchor="middle" x="1011.99" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(106.208666ms)</text>
+</g>
+<!-- enrich&#45;r2&#45;&gt;enrich&#45;ok -->
+<g id="edge33" class="edge">
+<title>enrich&#45;r2&#45;&gt;enrich&#45;ok</title>
+<path fill="none" stroke="lightblue" d="M670.47,-540.93C660.1,-537.7 649.18,-534.8 638.74,-532.91 610.76,-527.87 146.99,-535.37 127.24,-514.91 109.35,-496.37 110.49,-476.51 127.24,-456.93 153.66,-426.06 258.48,-415.76 335.57,-412.41"/>
+<polygon fill="lightblue" stroke="lightblue" points="335.37,-415.92 345.22,-412.02 335.09,-408.92 335.37,-415.92"/>
+<text text-anchor="middle" x="175.99" y="-489.12" font-family="Times,serif" font-size="14.00">7</text>
+<text text-anchor="middle" x="175.99" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(106.377458ms)</text>
+</g>
+<!-- enrich&#45;r3&#45;&gt;enrich&#45;failed -->
+<g id="edge26" class="edge">
+<title>enrich&#45;r3&#45;&gt;enrich&#45;failed</title>
+<path fill="none" stroke="lightblue" d="M1397.49,-533.89C1401.3,-527.98 1404.68,-521.5 1406.74,-514.91 1414.46,-490.32 1419.53,-479.31 1406.74,-456.93 1402.47,-449.44 1396.44,-443.06 1389.62,-437.64"/>
+<polygon fill="lightblue" stroke="lightblue" points="1392.04,-435.06 1381.85,-432.15 1388,-440.78 1392.04,-435.06"/>
+<text text-anchor="middle" x="1459.92" y="-489.12" font-family="Times,serif" font-size="14.00">11</text>
+<text text-anchor="middle" x="1459.92" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(120.78625ms)</text>
+</g>
+<!-- enrich&#45;r3&#45;&gt;enrich&#45;ok -->
+<g id="edge25" class="edge">
+<title>enrich&#45;r3&#45;&gt;enrich&#45;ok</title>
+<path fill="none" stroke="lightblue" d="M1322.48,-540.86C1312.11,-537.63 1301.19,-534.75 1290.74,-532.91 1253.17,-526.31 635.6,-536.64 604.24,-514.91 581.39,-499.08 601.4,-475.55 580.74,-456.93 559.92,-438.16 531.88,-427.02 505.14,-420.41"/>
+<polygon fill="lightblue" stroke="lightblue" points="506.19,-417.06 495.66,-418.27 504.64,-423.89 506.19,-417.06"/>
+<text text-anchor="middle" x="652.99" y="-489.12" font-family="Times,serif" font-size="14.00">11</text>
+<text text-anchor="middle" x="652.99" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(120.955042ms)</text>
+</g>
+<!-- enrich&#45;r6&#45;&gt;enrich&#45;failed -->
+<g id="edge30" class="edge">
+<title>enrich&#45;r6&#45;&gt;enrich&#45;failed</title>
+<path fill="none" stroke="lightblue" d="M1094.21,-542.04C1103.71,-538.92 1113.49,-535.78 1122.74,-532.91 1150.56,-524.31 1164.68,-535.02 1185.74,-514.91 1205.41,-496.14 1186.33,-476.46 1205.24,-456.93 1217.96,-443.8 1234.78,-434.38 1251.89,-427.64"/>
+<polygon fill="lightblue" stroke="lightblue" points="1252.91,-430.99 1261.12,-424.3 1250.53,-424.41 1252.91,-430.99"/>
+<text text-anchor="middle" x="1253.99" y="-489.12" font-family="Times,serif" font-size="14.00">15</text>
+<text text-anchor="middle" x="1253.99" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(100.303333ms)</text>
+</g>
+<!-- enrich&#45;r6&#45;&gt;enrich&#45;ok -->
+<g id="edge29" class="edge">
+<title>enrich&#45;r6&#45;&gt;enrich&#45;ok</title>
+<path fill="none" stroke="lightblue" d="M986.48,-540.89C976.1,-537.66 965.19,-534.77 954.74,-532.91 922.32,-527.15 385.17,-538.55 362.24,-514.91 344.3,-496.42 350.89,-480.06 362.24,-456.93 364.84,-451.65 368.37,-446.8 372.42,-442.39"/>
+<polygon fill="lightblue" stroke="lightblue" points="374.81,-444.94 379.64,-435.52 369.99,-439.87 374.81,-444.94"/>
+<text text-anchor="middle" x="410.99" y="-489.12" font-family="Times,serif" font-size="14.00">15</text>
+<text text-anchor="middle" x="410.99" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(100.472125ms)</text>
+</g>
+<!-- enrich&#45;ok&#45;&gt;batch -->
+<g id="edge35" class="edge">
+<title>enrich&#45;ok&#45;&gt;batch</title>
+<path fill="none" stroke="lightblue" d="M377.16,-386.26C367.05,-379.7 356.96,-371.86 348.99,-362.95 338.56,-351.27 330.34,-336.23 324.23,-322.42"/>
+<polygon fill="lightblue" stroke="lightblue" points="327.63,-321.46 320.56,-313.56 321.16,-324.14 327.63,-321.46"/>
+<text text-anchor="middle" x="394.37" y="-349.65" font-family="Times,serif" font-size="14.00">55</text>
+<text text-anchor="middle" x="394.37" y="-333.15" font-family="Times,serif" font-size="14.00"> &#160;(309.46475ms)</text>
+</g>
+<!-- done -->
+<g id="node22" class="node">
+<title>done</title>
+<ellipse fill="none" stroke="black" cx="478.74" cy="-282.96" rx="74.95" ry="28.99"/>
+<text text-anchor="middle" x="478.74" y="-286.16" font-family="Times,serif" font-size="14.00">done</text>
+<text text-anchor="middle" x="478.74" y="-269.66" font-family="Times,serif" font-size="14.00">(309.878333ms)</text>
+</g>
+<!-- enrich&#45;ok&#45;&gt;done -->
+<g id="edge36" class="edge">
+<title>enrich&#45;ok&#45;&gt;done</title>
+<path fill="none" stroke="lightblue" d="M434.54,-380.89C442.42,-363.6 452.64,-341.2 461.26,-322.29"/>
+<polygon fill="lightblue" stroke="lightblue" points="464.4,-323.84 465.37,-313.29 458.03,-320.94 464.4,-323.84"/>
+<text text-anchor="middle" x="505.78" y="-349.65" font-family="Times,serif" font-size="14.00">55</text>
+<text text-anchor="middle" x="505.78" y="-333.15" font-family="Times,serif" font-size="14.00"> &#160;(309.722417ms)</text>
+</g>
+<!-- reject&#45;line&#45;&gt;step9&#45;merge -->
+<g id="edge15" class="edge">
+<title>reject&#45;line&#45;&gt;step9&#45;merge</title>
+<path fill="none" stroke="lightblue" d="M1914.7,-458.64C1861.08,-400.02 1731.65,-258.54 1671.05,-192.29"/>
+<polygon fill="lightblue" stroke="lightblue" points="1673.68,-189.97 1664.34,-184.96 1668.51,-194.7 1673.68,-189.97"/>
+<text text-anchor="middle" x="1870.61" y="-349.65" font-family="Times,serif" font-size="14.00">2</text>
+<text text-anchor="middle" x="1870.61" y="-333.15" font-family="Times,serif" font-size="14.00"> &#160;(94.427334ms)</text>
+</g>
+<!-- enrich&#45;r1&#45;&gt;enrich&#45;failed -->
+<g id="edge2" class="edge">
+<title>enrich&#45;r1&#45;&gt;enrich&#45;failed</title>
+<path fill="none" stroke="lightblue" d="M1541.14,-532.68C1538.29,-509.2 1530.55,-476.55 1509.74,-456.93 1484.21,-432.85 1447.9,-420.91 1414.5,-415.15"/>
+<polygon fill="lightblue" stroke="lightblue" points="1415.21,-411.72 1404.8,-413.66 1414.15,-418.64 1415.21,-411.72"/>
+<text text-anchor="middle" x="1586.64" y="-489.12" font-family="Times,serif" font-size="14.00">9</text>
+<text text-anchor="middle" x="1586.64" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(106.412375ms)</text>
+</g>
+<!-- enrich&#45;r1&#45;&gt;enrich&#45;ok -->
+<g id="edge1" class="edge">
+<title>enrich&#45;r1&#45;&gt;enrich&#45;ok</title>
+<path fill="none" stroke="lightblue" d="M1490.49,-540.84C1480.11,-537.62 1469.19,-534.74 1458.74,-532.91 1418.37,-525.86 754.23,-539.24 721.24,-514.91 699.36,-498.78 722.46,-474.54 701.74,-456.93 673.02,-432.51 578.55,-420.85 507.22,-415.42"/>
+<polygon fill="lightblue" stroke="lightblue" points="507.72,-411.95 497.49,-414.71 507.21,-418.93 507.72,-411.95"/>
+<text text-anchor="middle" x="769.99" y="-489.12" font-family="Times,serif" font-size="14.00">9</text>
+<text text-anchor="middle" x="769.99" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(106.581167ms)</text>
+</g>
+<!-- enrich&#45;r7&#45;&gt;enrich&#45;failed -->
+<g id="edge12" class="edge">
+<title>enrich&#45;r7&#45;&gt;enrich&#45;failed</title>
+<path fill="none" stroke="lightblue" d="M1746.93,-536.3C1753.35,-530.12 1759.13,-522.94 1762.74,-514.91 1773.33,-491.42 1779.98,-476.09 1762.74,-456.93 1739.95,-431.59 1534.77,-419.15 1414.86,-414"/>
+<polygon fill="lightblue" stroke="lightblue" points="1415.19,-410.51 1405.05,-413.58 1414.89,-417.5 1415.19,-410.51"/>
+<text text-anchor="middle" x="1815.32" y="-489.12" font-family="Times,serif" font-size="14.00">6</text>
+<text text-anchor="middle" x="1815.32" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(309.5665ms)</text>
+</g>
+<!-- enrich&#45;r7&#45;&gt;enrich&#45;ok -->
+<g id="edge11" class="edge">
+<title>enrich&#45;r7&#45;&gt;enrich&#45;ok</title>
+<path fill="none" stroke="lightblue" d="M1678.83,-535.42C1672.4,-529.21 1666.13,-522.23 1661.24,-514.91 1645.98,-492.05 1662.01,-473.05 1639.74,-456.93 1634.01,-452.78 784.52,-423.35 507.79,-413.87"/>
+<polygon fill="lightblue" stroke="lightblue" points="508.24,-410.39 498.13,-413.54 508,-417.38 508.24,-410.39"/>
+<text text-anchor="middle" x="1709.99" y="-489.12" font-family="Times,serif" font-size="14.00">6</text>
+<text text-anchor="middle" x="1709.99" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(309.735292ms)</text>
+</g>
+<!-- read -->
+<g id="node18" class="node">
+<title>read</title>
+<ellipse fill="none" stroke="black" cx="1285.74" cy="-942.85" rx="70.18" ry="28.99"/>
+<text text-anchor="middle" x="1285.74" y="-946.05" font-family="Times,serif" font-size="14.00">read</text>
+<text text-anchor="middle" x="1285.74" y="-929.55" font-family="Times,serif" font-size="14.00">(88.054333ms)</text>
+</g>
+<!-- read&#45;&gt;parse -->
+<g id="edge8" class="edge">
+<title>read&#45;&gt;parse</title>
+<path fill="none" stroke="lightblue" d="M1285.74,-913.49C1285.74,-896.63 1285.74,-874.99 1285.74,-856.47"/>
+<polygon fill="lightblue" stroke="lightblue" points="1289.24,-856.63 1285.74,-846.63 1282.24,-856.63 1289.24,-856.63"/>
+<text text-anchor="middle" x="1331.12" y="-882.56" font-family="Times,serif" font-size="14.00">60</text>
+<text text-anchor="middle" x="1331.12" y="-866.06" font-family="Times,serif" font-size="14.00"> &#160;(87.855875ms)</text>
+</g>
+<!-- enrich&#45;r4&#45;&gt;enrich&#45;failed -->
+<g id="edge28" class="edge">
+<title>enrich&#45;r4&#45;&gt;enrich&#45;failed</title>
+<path fill="none" stroke="lightblue" d="M928.05,-541.41C936.83,-538.26 945.99,-535.26 954.74,-532.91 1002.59,-520.09 1026.99,-546.99 1064.74,-514.91 1085.46,-497.31 1063.73,-474.78 1084.24,-456.93 1107.9,-436.34 1183.39,-424.31 1244.3,-417.76"/>
+<polygon fill="lightblue" stroke="lightblue" points="1244.39,-421.27 1253.98,-416.75 1243.67,-414.3 1244.39,-421.27"/>
+<text text-anchor="middle" x="1132.99" y="-489.12" font-family="Times,serif" font-size="14.00">8</text>
+<text text-anchor="middle" x="1132.99" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(100.429958ms)</text>
+</g>
+<!-- enrich&#45;r4&#45;&gt;enrich&#45;ok -->
+<g id="edge27" class="edge">
+<title>enrich&#45;r4&#45;&gt;enrich&#45;ok</title>
+<path fill="none" stroke="lightblue" d="M834.85,-540.89C825.7,-537.66 816.04,-534.77 806.74,-532.91 776.29,-526.84 269.6,-537.23 247.99,-514.91 230.07,-496.4 232.28,-477.35 247.99,-456.93 259.8,-441.59 300.96,-430.32 340.26,-422.78"/>
+<polygon fill="lightblue" stroke="lightblue" points="340.85,-426.23 350.05,-420.97 339.58,-419.34 340.85,-426.23"/>
+<text text-anchor="middle" x="293.37" y="-489.12" font-family="Times,serif" font-size="14.00">8</text>
+<text text-anchor="middle" x="293.37" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(100.59875ms)</text>
+</g>
+<!-- enrich&#45;r8&#45;&gt;enrich&#45;failed -->
+<g id="edge13" class="edge">
+<title>enrich&#45;r8&#45;&gt;enrich&#45;failed</title>
+<path fill="none" stroke="lightblue" d="M1266.64,-544.1C1281.66,-537.27 1296.43,-527.83 1306.74,-514.91 1314.71,-504.94 1320.49,-475.4 1324.12,-450.34"/>
+<polygon fill="lightblue" stroke="lightblue" points="1327.55,-451.1 1325.43,-440.72 1320.61,-450.16 1327.55,-451.1"/>
+<text text-anchor="middle" x="1361.45" y="-489.12" font-family="Times,serif" font-size="14.00">1</text>
+<text text-anchor="middle" x="1361.45" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(221.636ms)</text>
+</g>
+<!-- enrich&#45;r8&#45;&gt;enrich&#45;ok -->
+<g id="edge14" class="edge">
+<title>enrich&#45;r8&#45;&gt;enrich&#45;ok</title>
+<path fill="none" stroke="lightblue" d="M1154.48,-540.87C1144.11,-537.64 1133.19,-534.76 1122.74,-532.91 1087.74,-526.73 512.44,-535.19 483.24,-514.91 460.4,-499.05 473.99,-480.81 459.74,-456.93 457.72,-453.54 455.45,-450.13 453.07,-446.8"/>
+<polygon fill="lightblue" stroke="lightblue" points="455.86,-444.69 447.02,-438.85 450.29,-448.93 455.86,-444.69"/>
+<text text-anchor="middle" x="531.99" y="-489.12" font-family="Times,serif" font-size="14.00">1</text>
+<text text-anchor="middle" x="531.99" y="-472.62" font-family="Times,serif" font-size="14.00"> &#160;(221.804792ms)</text>
 </g>
 </g>
 </svg>

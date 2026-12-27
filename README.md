@@ -75,6 +75,17 @@ failed.Capture(func(ctx context.Context, f pipe.Failed[Order]) error {
 Errors wrapped with `pipe.Permanent` are not retried. See [error handling](docs/error-handling.md) for details, and
 [an example](examples/enrich) with an unreliable API.
 
+### Batches
+
+`Batch` groups data, for example to store many rows with one call. A batch is sent when it is full, when its first data
+point has waited long enough, or when there is no more input:
+
+```go
+pipe.Batch(rows, 100, time.Second).Capture(insertAll)
+```
+
+See [batching](docs/batching.md) for details.
+
 Use the Network directly for anything that is not a pipeline, such as cycles.
 
 Package `flow` is deprecated, see [how to migrate](docs/migrating-from-flow.md).
@@ -139,6 +150,15 @@ it returns control back to the Network.
 
 ```
 func(ctx context.Context, data any, emit func(any)) error
+```
+
+### Stream Function
+
+Stream Node Function (`StreamFunc`) is called once, and reads all the data coming to the Node on its own. It can keep
+data between data points, act on time, and emit when there is no more data. Use it for batching, windows or totals.
+
+```
+func(ctx context.Context, in <-chan any, emit func(any)) error
 ```
 
 ### Concurrency

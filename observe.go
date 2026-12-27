@@ -38,7 +38,7 @@ type NodeFunc = func(ctx context.Context, data any, emit func(any)) error
 // The first middleware is the outermost one.
 //
 // The returned function is called for every incoming data point, and may be called concurrently, see [Node].
-// For a seed-node, it is called only once, without data, and returns when seeding is done.
+// For a seed-node, or a Node with [StreamFunc], it is called only once, without data, and returns when the Node is done.
 //
 // The time spent in the function includes waiting in emit for downstream nodes to accept the data.
 // [ErrNodeGoingAway] tells that the Node leaves the Network, it is not a failure.

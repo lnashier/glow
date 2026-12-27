@@ -28,6 +28,7 @@ import (
 //     This behavior can be changed to "push-push" by setting the EmitFunc for the Node.
 //     When EmitFunc is set, the Network pushes data to EmitFunc, and it emits zero or more data points back
 //     to the Network through the supplied callback emit function.
+//   - When StreamFunc is set, the function is called once and reads incoming data on its own.
 //
 // Concurrency:
 //   - The Node function is called one at a time for the data coming over the same Link, in the order it was sent.
@@ -43,6 +44,7 @@ type Node struct {
 	key         string
 	f           func(context.Context, any) (any, error)
 	ef          func(context.Context, any, func(any)) error
+	sf          func(context.Context, <-chan any, func(any)) error
 	distributor bool
 	session     nodeSession
 }
@@ -132,6 +134,20 @@ func EmitFunc(f func(ctx context.Context, data any, emit func(any)) error) NodeO
 	}
 }
 
+// StreamFunc processes all the data coming to the Node in a single call. It is for functions that depend on more than one
+// data point or on time, such as batching.
+//
+// Data of all ingress links is received from the provided channel. It is closed when there is no more data, or when
+// the context is done, so check the context to tell if all the data was received.
+//
+// The function can emit data until it returns. If it returns before the channel is closed, the Node goes away,
+// see [ErrNodeGoingAway]. If the Node has no ingress links, the channel is already closed, use [EmitFunc] instead.
+func StreamFunc(f func(ctx context.Context, in <-chan any, emit func(any)) error) NodeOpt {
+	return func(n *Node) {
+		n.sf = f
+	}
+}
+
 // AddNode adds a new Node in the Network.
 // Node key is retrieved from the provided [KeyFunc] function if not given.
 func (n *Network) AddNode(opt ...NodeOpt) (string, error) {
@@ -153,10 +169,17 @@ func (n *Network) AddNode(opt ...NodeOpt) (string, error) {
 		return node.Key(), ErrNodeAlreadyExists
 	}
 
-	if node.f == nil && node.ef == nil {
-		return node.Key(), ErrNodeFunctionMissing
+	functions := 0
+	for _, set := range []bool{node.f != nil, node.ef != nil, node.sf != nil} {
+		if set {
+			functions++
+		}
 	}
-	if node.f != nil && node.ef != nil {
+	switch functions {
+	case 0:
+		return node.Key(), ErrNodeFunctionMissing
+	case 1:
+	default:
 		return node.Key(), ErrTooManyNodeFunction
 	}
 
@@ -316,6 +339,11 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 	}
 
 	switch {
+	case node.sf != nil:
+		if err := n.streamUp(ctx, node, ingress, egress, abandon); err != nil {
+			return err
+		}
+		abandonWg.Wait()
 	case len(ingress) == 0 && len(egress) > 0:
 		n.log.Debug("node is up", "node", node.Key(), "role", "seed", "ingress", len(ingress), "egress", len(egress))
 		defer n.log.Debug("node is down", "node", node.Key())
@@ -570,6 +598,75 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 		abandonWg.Wait()
 	}
 
+	return nil
+}
+
+// streamUp runs the Node that has StreamFunc set. Egress links are closed when it returns.
+// Function abandon is called for ingress links that are still open when the Node goes away.
+func (n *Network) streamUp(ctx context.Context, node *Node, ingress, egress []*Link, abandon func(*Link)) error {
+	n.log.Debug("node is up", "node", node.Key(), "role", "stream", "ingress", len(ingress), "egress", len(egress))
+	defer n.log.Debug("node is down", "node", node.Key())
+	defer n.closeEgress(node)
+
+	nodeWg, nodeCtx := errgroup.WithContext(ctx)
+	in := make(chan any)
+	returned := make(chan struct{})
+
+	var ingressWg sync.WaitGroup
+	for _, link := range ingress {
+		ingressWg.Add(1)
+		nodeWg.Go(func() error {
+			defer ingressWg.Done()
+			for {
+				select {
+				case <-returned:
+					abandon(link)
+					return nil
+				case <-nodeCtx.Done():
+					return nil
+				case data, ok := <-link.ch.data:
+					if !ok {
+						return nil
+					}
+					link.tally.Add(1)
+					n.logData(ctx, "data received", link.x, node, data)
+					select {
+					case <-returned:
+						abandon(link)
+						return nil
+					case <-nodeCtx.Done():
+						return nil
+					case in <- data:
+					}
+				}
+			}
+		})
+	}
+	nodeWg.Go(func() error {
+		ingressWg.Wait()
+		close(in)
+		return nil
+	})
+
+	f := n.wrap(node, func(ctx context.Context, _ any, emit func(any)) error {
+		return node.sf(ctx, in, emit)
+	})
+	nodeWg.Go(func() error {
+		defer close(returned)
+		err := f(nodeCtx, nil, func(data any) {
+			n.send(nodeCtx, node, egress, data)
+		})
+		if errors.Is(err, ErrNodeGoingAway) {
+			n.log.Debug("node is going away", "node", node.Key())
+			return nil
+		}
+		return err
+	})
+
+	if err := nodeWg.Wait(); err != nil {
+		n.log.Debug("node failed", "node", node.Key(), "err", err)
+		return err
+	}
 	return nil
 }
 
