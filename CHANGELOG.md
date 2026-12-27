@@ -3,7 +3,7 @@
 ## v0.4.0 (unreleased)
 
 This release makes Sequential flows and Distributor Mode work again, both were broken in v0.3.0. It also defines how a
-Session ends, and adds type-safe Nodes.
+Session ends, and adds type-safe Nodes and pipelines.
 
 ### Before upgrading
 
@@ -26,6 +26,7 @@ Session ends, and adds type-safe Nodes.
 ### Added
 
 - Package `typed`: Nodes with typed functions. Connecting Nodes of different types doesn't compile.
+- Package `pipe`: type-safe pipelines with chained steps, branches, merging and replicas.
 - A removed Link can be added back without purging the Network.
 - `help.Draw` and `Draw` of `flow` create missing directories.
 - Tests, and a script to run all the examples. Both run on every push.

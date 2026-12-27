@@ -21,6 +21,43 @@ Go 1.27 or later is required.
 
 [Examples](examples)
 
+## Pipelines
+
+Package [pipe](pipe) builds type-safe pipelines. Each step returns a Stream of its own type, so steps that don't fit
+together don't compile.
+
+```go
+p := pipe.New()
+
+words := pipe.Read(p, func(ctx context.Context, emit pipe.Emit[string]) error {
+	for _, line := range []string{"a bb", "ccc dd e"} {
+		if !emit(line) {
+			return nil // told to stop
+		}
+	}
+	return nil
+}).Map(func(ctx context.Context, line string, emit pipe.Emit[string]) error {
+	for word := range strings.FieldsSeq(line) {
+		emit(word)
+	}
+	return nil
+}, pipe.Replicas(4)) // four lines at a time
+
+// A Stream can be used more than once
+total := words.Count()
+long := words.Filter(func(word string) bool { return len(word) > 1 }).Collect()
+
+if err := p.Run(context.Background()); err != nil {
+	return err
+}
+fmt.Println(total.Value(), long.Value())
+```
+
+The function of a step is called for one data point at a time. A step with `Replicas(n)` processes up to `n` data points
+at the same time. Data is shared between the replicas, so there is no need to set Distributor Mode.
+
+Use the Network directly for anything that is not a pipeline, such as cycles.
+
 ## Typed Nodes
 
 Package [typed](typed) adds type-safe Nodes. Node Functions receive and emit their own types, and connecting Nodes of

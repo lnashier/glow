@@ -18,3 +18,5 @@ To check that all the examples run and stop cleanly:
 
 [Count Words In File With Typed Nodes](typedwordcount)
 
+[Count Words In File With Typed Pipeline](pipewordcount)
+

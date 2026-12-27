@@ -1,6 +1,6 @@
 # Typed API
 
-Status: package `typed` is implemented. Package `pipe` is a proposal.
+Status: packages `typed` and `pipe` are implemented.
 
 ## Problem
 
@@ -143,8 +143,9 @@ goroutines more than once per Node. Typed channels inside the Network would help
 
 - [x] Skip building log messages when `Verbose` is off.
 - [x] `typed`: Nodes and `Connect`, with tests and an [example](../examples/typedwordcount).
-- [ ] `pipe`: `Read`, `Map`, `Filter`, `Peek`, `Merge`, `Collect`, `Count`, `Capture`.
-- [ ] Make the typed API the first thing in the README. Keep `flow` for existing users.
+- [x] `pipe`: `Read`, `Map`, `Filter`, `Peek`, `Merge`, `Collect`, `Count`, `Capture`, with tests and an
+  [example](../examples/pipewordcount).
+- [x] Make the typed API the first thing in the README. Keep `flow` for existing users.
 
 ## Decisions
 
@@ -153,5 +154,8 @@ goroutines more than once per Node. Typed channels inside the Network would help
 2. **`emit` reports that the Node is told to stop.** The current API does nothing silently, and a seed that doesn't check
    its context keeps running.
 3. **A simpler function for one-to-one Nodes**, `typed.AddFunc`, since most Nodes are like that.
-
-Open: the name `pipe` is a placeholder.
+4. **Replicas in `pipe` always share data.** In `flow`, the upstream step has to be a `Distributor`, otherwise every
+   replica processes all the data. When a Stream is used by more than one step, `pipe` adds a Node that shares the data.
+5. **`Replicas(n)` in `pipe` is a limit.** Functions of a step are called at most `n` at a time, one by default, no matter
+   how many upstream replicas there are. In `flow`, they are called concurrently for each upstream replica.
+6. **An unused Stream is an error** in `pipe`, as its data would be dropped silently.
