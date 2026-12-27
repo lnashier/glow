@@ -7,6 +7,7 @@ import (
 	"golang.org/x/sync/errgroup"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -28,6 +29,12 @@ import (
 //     This behavior can be changed to "push-push" by setting the EmitFunc for the Node.
 //     When EmitFunc is set, the Network pushes data to EmitFunc, and it emits zero or more data points back
 //     to the Network through the supplied callback emit function.
+//
+// Node going away:
+//   - A Node can leave the running session by returning ErrNodeGoingAway from its function.
+//     The function is not called for any more incoming data, and outgoing links are closed.
+//     Data still sent to the Node is taken over by other nodes when the sender is a distributor,
+//     and dropped when there is no other Node to receive it. The Node is back in the next session.
 type Node struct {
 	key         string
 	f           func(context.Context, any) (any, error)
@@ -190,8 +197,8 @@ func (n *Network) Keys() []string {
 	defer n.mu.RUnlock()
 
 	keys := make([]string, 0, len(n.nodes))
-	for _, node := range n.Nodes() {
-		keys = append(keys, node.Key())
+	for k := range n.nodes {
+		keys = append(keys, k)
 	}
 
 	return keys
@@ -206,7 +213,7 @@ func (n *Network) Seeds() []string {
 	var keys []string
 
 	for k := range n.nodes {
-		if len(n.Ingress(k)) == 0 && len(n.Egress(k)) > 0 {
+		if len(n.ingress[k]) == 0 && len(n.egress[k]) > 0 {
 			keys = append(keys, k)
 		}
 	}
@@ -223,7 +230,7 @@ func (n *Network) Terminals() []string {
 	var keys []string
 
 	for k := range n.nodes {
-		if len(n.Ingress(k)) > 0 && len(n.Egress(k)) == 0 {
+		if len(n.ingress[k]) > 0 && len(n.egress[k]) == 0 {
 			keys = append(keys, k)
 		}
 	}
@@ -256,6 +263,24 @@ func (n *Network) nodeUp(ctx context.Context, node *Node) error {
 	defer func() {
 		node.session.stop = time.Now()
 	}()
+
+	// departed is closed when the Node goes away before its ingress links are closed.
+	departed := make(chan struct{})
+	depart := sync.OnceFunc(func() {
+		close(departed)
+	})
+	// Abandoned ingress links are looked after until they are closed or the Node fails.
+	abandonCtx, abandonCancel := context.WithCancel(ctx)
+	var abandonWg sync.WaitGroup
+	defer abandonWg.Wait()
+	defer abandonCancel()
+	abandon := func(link *Link) {
+		abandonWg.Add(1)
+		go func() {
+			defer abandonWg.Done()
+			link.abandon(abandonCtx)
+		}()
+	}
 
 	var egressYs string
 	for _, egressLink := range egress {
@@ -393,6 +418,15 @@ func (n *Network) nodeUp(ctx context.Context, node *Node) error {
 				inDataWg.Go(func() error {
 					for {
 						select {
+						case <-departed:
+							close(nodeDataCh)
+							return ErrNodeGoingAway
+						default:
+						}
+						select {
+						case <-departed:
+							close(nodeDataCh)
+							return ErrNodeGoingAway
 						case <-inDataCtx.Done():
 							n.log("Node(%s/%s) in-node-ctx done for Node(%s)", node.Key(), ingressLink.y.Key(), ingressLink.x.Key())
 							return nil
@@ -461,6 +495,8 @@ func (n *Network) nodeUp(ctx context.Context, node *Node) error {
 				if err := inDataWg.Wait(); err != nil {
 					if errors.Is(err, ErrNodeGoingAway) {
 						n.log("Node(%s/%s) %v for Node(%s)", node.Key(), ingressLink.y.Key(), err, ingressLink.x.Key())
+						depart()
+						abandon(ingressLink)
 						return nil
 					}
 					n.log("Node(%s/%s) Err: %v for Node(%s)", node.Key(), ingressLink.y.Key(), err, ingressLink.x.Key())
@@ -474,6 +510,10 @@ func (n *Network) nodeUp(ctx context.Context, node *Node) error {
 		if err := nodeWg.Wait(); err != nil {
 			return err
 		}
+		// Close egress links before waiting on abandoned ingress links.
+		// In a loop, ingress links are closed only after egress links are closed.
+		n.closeEgress(node)
+		abandonWg.Wait()
 	case len(ingress) > 0 && len(egress) == 0:
 		n.log("Terminal Node(%s) is running", node.Key())
 		defer n.log("Terminal Node(%s) going away", node.Key())
@@ -495,6 +535,15 @@ func (n *Network) nodeUp(ctx context.Context, node *Node) error {
 			nodeWg.Go(func() error {
 				for {
 					select {
+					case <-departed:
+						abandon(ingressLink)
+						return nil
+					default:
+					}
+					select {
+					case <-departed:
+						abandon(ingressLink)
+						return nil
 					case <-nodeCtx.Done():
 						n.log("Terminal(%s/%s) node-ctx done for Node(%s)", node.Key(), ingressLink.y.Key(), ingressLink.x.Key())
 						return nil
@@ -510,6 +559,8 @@ func (n *Network) nodeUp(ctx context.Context, node *Node) error {
 						if nodeErr != nil {
 							if errors.Is(nodeErr, ErrNodeGoingAway) {
 								n.log("Terminal(%s/%s) %v for Node(%s)", node.Key(), ingressLink.y.Key(), nodeErr, ingressLink.x.Key())
+								depart()
+								abandon(ingressLink)
 								return nil
 							}
 							n.log("Terminal(%s/%s) Err: %v for Node(%s)", node.Key(), ingressLink.y.Key(), nodeErr, ingressLink.x.Key())
@@ -524,6 +575,7 @@ func (n *Network) nodeUp(ctx context.Context, node *Node) error {
 		if err := nodeWg.Wait(); err != nil {
 			return err
 		}
+		abandonWg.Wait()
 	}
 
 	return nil

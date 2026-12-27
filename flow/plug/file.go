@@ -3,14 +3,22 @@ package plug
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"os"
 )
 
+// ErrBadLen is returned when the number of bytes to read is not positive.
+var ErrBadLen = errors.New("len must be positive")
+
 // StepReadFile reads len bytes from file and calls provided emit function.
 // If exact flag is set, it reads exactly len bytes from file.
-// An error is returned if fewer than len bytes were read.
+// io.ErrUnexpectedEOF is returned, without emitting them, if fewer than len bytes are left in the file.
 func StepReadFile(ctx context.Context, name string, len int, exact bool, emit func([]byte) error) error {
+	if len < 1 {
+		return ErrBadLen
+	}
+
 	f, err := os.Open(name)
 	if err != nil {
 		return err
@@ -25,7 +33,10 @@ func StepReadFile(ctx context.Context, name string, len int, exact bool, emit fu
 		rf = func(r io.Reader) (int, []byte, error) {
 			buf := make([]byte, len)
 			n, err := io.ReadFull(r, buf)
-			return n, buf, err
+			if err != nil {
+				return 0, nil, err
+			}
+			return n, buf, nil
 		}
 	default:
 		rf = func(r io.Reader) (int, []byte, error) {
@@ -42,13 +53,13 @@ func StepReadFile(ctx context.Context, name string, len int, exact bool, emit fu
 		default:
 			n, buf, err := rf(r)
 			if n > 0 {
-				if err = emit(buf); err != nil {
-					return err
+				if emitErr := emit(buf); emitErr != nil {
+					return emitErr
 				}
 			}
 			if err != nil {
 				if err == io.EOF {
-					break
+					return nil
 				}
 				return err
 			}

@@ -1,7 +1,9 @@
 package glow
 
 import (
+	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -31,6 +33,8 @@ type channel struct {
 	size   int
 	once   sync.Once
 	closed bool
+	// readers is the number of nodes still reading from the channel in the current session
+	readers atomic.Int64
 }
 
 func newChannel(size int) *channel {
@@ -328,7 +332,34 @@ func (n *Network) closeEgress(node *Node) {
 
 // refreshEgress opens all outgoing Link(s) for the Node.
 func (n *Network) refreshEgress(node *Node) {
-	for _, link := range n.Egress(node.Key()) {
+	egress := n.Egress(node.Key())
+	for _, link := range egress {
 		link.ch.reopen()
+		link.ch.readers.Store(0)
+	}
+	for _, link := range egress {
+		if !link.paused && !link.removed {
+			link.ch.readers.Add(1)
+		}
+	}
+}
+
+// abandon is called when the receiving Node goes away while the Link is still open.
+// If other nodes read from the same channel, they take over the remaining data.
+// Otherwise, the remaining data is dropped so that the sending Node is not blocked.
+func (l *Link) abandon(ctx context.Context) {
+	if l.ch.readers.Add(-1) > 0 {
+		return
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case _, ok := <-l.ch.data:
+			if !ok {
+				return
+			}
+			l.tally++
+		}
 	}
 }
