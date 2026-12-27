@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.4.0 (unreleased)
+## v0.4.0 (2026-12-26)
 
 This release makes Sequential flows and Distributor Mode work again, both were broken in v0.3.0. It also defines how a
 Session ends, and adds type-safe Nodes and pipelines.
