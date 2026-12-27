@@ -145,10 +145,12 @@ func StreamFunc(f func(ctx context.Context, in <-chan any, emit func(any)) error
 }
 
 // AddNode adds a node and returns its key. The node needs a key, see [Key] and [KeyFunc], and exactly one function.
+// It returns [ErrNetworkRunning] if the network is running.
 func (n *Network) AddNode(opt ...NodeOpt) (string, error) {
-	// Wait for the session in progress
-	n.session.mu.RLock()
-	defer n.session.mu.RUnlock()
+	if err := n.session.change(); err != nil {
+		return "", err
+	}
+	defer n.session.changed()
 
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -198,10 +200,13 @@ func (n *Network) Node(k string) (*Node, error) {
 
 // RemoveNode removes the node with key k. It returns [ErrNodeIsConnected] if the node still has links.
 // Links removed with [Network.RemoveLink] count too, until [Network.Purge] is called.
+//
+// It returns [ErrNetworkRunning] if the network is running.
 func (n *Network) RemoveNode(k string) error {
-	// Wait for the session in progress
-	n.session.mu.RLock()
-	defer n.session.mu.RUnlock()
+	if err := n.session.change(); err != nil {
+		return err
+	}
+	defer n.session.changed()
 
 	n.mu.Lock()
 	defer n.mu.Unlock()

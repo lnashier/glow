@@ -11,8 +11,8 @@ import (
 
 // Network is a set of nodes connected by links. Create one with [New], add nodes and links, then call [Network.Start].
 //
-// A running network can't be changed. Methods that add, remove, pause or resume nodes and links wait for the session to
-// end, so a node function that calls one of them blocks forever.
+// A running network can't be changed. Methods that add, remove, pause or resume nodes and links return
+// [ErrNetworkRunning] until [Network.Start] has returned.
 type Network struct {
 	mu                  *sync.RWMutex
 	session             *session
@@ -82,7 +82,7 @@ func New(opt ...NetworkOpt) *Network {
 }
 
 // Start runs the network, and blocks until all nodes are done, a node fails, or the network is stopped.
-// If the network is already running, Start waits for that session to end first.
+// If the network is already running, Start waits for that session to end first, so a node function must not call it.
 //
 // It returns:
 //   - nil, if all nodes are done or the network was stopped with [Network.Stop]
@@ -188,10 +188,12 @@ func (n *Network) Stop() error {
 }
 
 // Purge deletes the links removed with [Network.RemoveLink], then all nodes that have no links.
+// It returns [ErrNetworkRunning] if the network is running.
 func (n *Network) Purge() error {
-	// check if the session is in progress
-	n.session.mu.RLock()
-	defer n.session.mu.RUnlock()
+	if err := n.session.change(); err != nil {
+		return err
+	}
+	defer n.session.changed()
 
 	keys := n.Keys()
 	links := n.Links()

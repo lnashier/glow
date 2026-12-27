@@ -120,7 +120,7 @@ func (l *Link) Uptime() time.Duration {
 // AddLink connects two nodes. Data flows in the direction from -> to.
 // A link that was removed earlier is replaced with a new one.
 //
-// If the network is running, AddLink waits for the session to end.
+// AddLink returns [ErrNetworkRunning] if the network is running.
 func (n *Network) AddLink(from, to string, opt ...LinkOpt) error {
 	link := &Link{}
 	link.apply(opt...)
@@ -128,29 +128,21 @@ func (n *Network) AddLink(from, to string, opt ...LinkOpt) error {
 		return ErrBadLinkSize
 	}
 
-	// Fail early, without waiting for the session in progress
-	n.mu.RLock()
-	err := n.canLink(from, to)
-	n.mu.RUnlock()
-	if err != nil {
+	if err := n.session.change(); err != nil {
 		return err
 	}
-
-	// Wait for the session in progress
-	n.session.mu.RLock()
-	defer n.session.mu.RUnlock()
+	defer n.session.changed()
 
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
-	// The network could have changed while waiting
-	if err = n.canLink(from, to); err != nil {
+	if err := n.canLink(from, to); err != nil {
 		return err
 	}
 
 	// Replace a removed link, as if the network was purged
 	if old, _ := n.link(from, to); old != nil {
-		if err = n.removeLink(old); err != nil {
+		if err := n.removeLink(old); err != nil {
 			return err
 		}
 	}
@@ -204,16 +196,17 @@ func (n *Network) canLink(from, to string) error {
 
 // RemoveLink disconnects two nodes. The link is still listed and drawn until [Network.Purge] is called.
 //
-// If the network is running, RemoveLink waits for the session to end.
+// RemoveLink returns [ErrNetworkRunning] if the network is running.
 func (n *Network) RemoveLink(from, to string) error {
 	link, err := n.Link(from, to)
 	if err != nil {
 		return err
 	}
 
-	// Wait for the session in progress
-	n.session.mu.RLock()
-	defer n.session.mu.RUnlock()
+	if err := n.session.change(); err != nil {
+		return err
+	}
+	defer n.session.changed()
 
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -231,7 +224,7 @@ func (n *Network) removeLink(l *Link) error {
 
 // PauseLink stops data from flowing over the link in the next sessions, until [Network.ResumeLink] is called.
 //
-// If the network is running, PauseLink waits for the session to end.
+// PauseLink returns [ErrNetworkRunning] if the network is running.
 func (n *Network) PauseLink(from, to string) error {
 	link, err := n.Link(from, to)
 	if err != nil {
@@ -243,9 +236,10 @@ func (n *Network) PauseLink(from, to string) error {
 		return ErrLinkAlreadyPaused
 	}
 
-	// Wait for the session in progress
-	n.session.mu.RLock()
-	defer n.session.mu.RUnlock()
+	if err := n.session.change(); err != nil {
+		return err
+	}
+	defer n.session.changed()
 
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -259,16 +253,17 @@ func (n *Network) PauseLink(from, to string) error {
 
 // ResumeLink lets data flow over a paused link again.
 //
-// If the network is running, ResumeLink waits for the session to end.
+// ResumeLink returns [ErrNetworkRunning] if the network is running.
 func (n *Network) ResumeLink(from, to string) error {
 	link, err := n.Link(from, to)
 	if err != nil {
 		return err
 	}
 
-	// Wait for the session in progress
-	n.session.mu.RLock()
-	defer n.session.mu.RUnlock()
+	if err := n.session.change(); err != nil {
+		return err
+	}
+	defer n.session.changed()
 
 	n.mu.Lock()
 	defer n.mu.Unlock()

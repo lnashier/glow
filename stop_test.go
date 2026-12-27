@@ -165,3 +165,55 @@ func TestBadLinkSize(t *testing.T) {
 	addLink(t, net, "a", "b")
 	start(t, net)
 }
+
+// A running network can't be changed. Waiting for it to end would hang a node function that tries.
+func TestChangeRunningNetwork(t *testing.T) {
+	net := glow.New()
+	changes := map[string]func() error{
+		"AddNode": func() error {
+			_, err := net.AddNode(glow.Key("new"), emitN(1))
+			return err
+		},
+		"RemoveNode": func() error { return net.RemoveNode("last") },
+		"AddLink":    func() error { return net.AddLink("seed", "other") },
+		"RemoveLink": func() error { return net.RemoveLink("seed", "last") },
+		"PauseLink":  func() error { return net.PauseLink("seed", "last") },
+		"ResumeLink": func() error { return net.ResumeLink("seed", "last") },
+		"Purge":      net.Purge,
+	}
+	check := func(where string) {
+		for name, change := range changes {
+			if err := change(); !errors.Is(err, glow.ErrNetworkRunning) {
+				t.Errorf("%s %s: %v, want %v", name, where, err, glow.ErrNetworkRunning)
+			}
+		}
+	}
+
+	var in atomic.Int64
+	addNode(t, net, "seed", endless(&in))
+	addNode(t, net, "last", glow.BasicFunc(func(context.Context, any) (any, error) {
+		check("in a node function")
+		return nil, glow.ErrNodeGoingAway
+	}))
+	addNode(t, net, "other", counter(&atomic.Int64{}))
+	addLink(t, net, "seed", "last")
+	addLink(t, net, "other", "last") // so that it is not isolated
+
+	done := run(context.Background(), net)
+	waitData(t, &in)
+	check("while running")
+	_ = net.Stop()
+	if err := wait(t, done); err != nil {
+		t.Error(err)
+	}
+
+	// The network is as it was, and can be changed now
+	if nodes, links := len(net.Nodes()), len(net.Links()); nodes != 3 || links != 2 {
+		t.Errorf("%d nodes and %d links, want 3 and 2", nodes, links)
+	}
+	for _, name := range []string{"PauseLink", "ResumeLink", "AddLink", "RemoveLink", "AddNode", "Purge"} {
+		if err := changes[name](); err != nil {
+			t.Errorf("%s after the run: %v", name, err)
+		}
+	}
+}

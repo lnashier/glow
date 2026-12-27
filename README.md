@@ -288,7 +288,7 @@ ready first.
 the first link.
 
 `PauseLink` and `RemoveLink` turn a link off for the next session. A running network can't be changed: these calls, and the
-ones that add nodes and links, wait for the session to end. Calling them from a node function blocks forever.
+ones that add nodes and links, return `ErrNetworkRunning` until `Start` has returned.
 
 `PreventCycles` makes `AddLink` return `ErrCyclesNotAllowed` when a link would close a cycle.
 

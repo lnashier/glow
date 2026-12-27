@@ -6,6 +6,8 @@ import "errors"
 var (
 	// ErrEmptyNetwork is returned by [Network.Start] when the network has no nodes.
 	ErrEmptyNetwork = errors.New("network is empty")
+	// ErrNetworkRunning is returned when a running network is changed. Wait for [Network.Start] to return first.
+	ErrNetworkRunning = errors.New("network is running")
 	// ErrGraceExceeded is returned by [Network.Start] when the network was stopped, and the grace period ran out before all
 	// data was processed. The remaining data was dropped. See [StopGracetime].
 	ErrGraceExceeded = errors.New("grace period exceeded")

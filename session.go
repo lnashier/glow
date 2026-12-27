@@ -37,6 +37,20 @@ type run struct {
 // errCutShort is returned by a node when its function was ended by the context of the run.
 var errCutShort = errors.New("run is cut short")
 
+// change must be called before the network is changed, and changed after that.
+// It returns an error if the network is running. Waiting instead would block forever when a node function changes
+// its own network.
+func (s *session) change() error {
+	if !s.mu.TryRLock() {
+		return ErrNetworkRunning
+	}
+	return nil
+}
+
+func (s *session) changed() {
+	s.mu.RUnlock()
+}
+
 // begin returns nil if the network was stopped before it was started.
 func (s *session) begin(ctx context.Context) *run {
 	s.state.Lock()

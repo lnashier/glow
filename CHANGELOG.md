@@ -8,6 +8,9 @@
   nil, so nobody could tell. Networks with cycles usually take the whole grace period to stop, so expect this error there.
 - **`Count` and `Collect` have no results when the grace period runs out**, because `Run` returns an error. They used to have
   partial ones.
+- **Changing a running network returns `ErrNetworkRunning`.** `AddNode`, `AddLink`, `PauseLink` and the others used to wait
+  until the network stopped, and blocked forever when a node function called them. Call them after `Start` has returned, not
+  right after `Stop`.
 - **Errors caused by stopping are ignored.** When a run is cut short, a function may return an error only because its context
   is done, such as `signal: killed`. `Start` and `Run` now return nil after `Stop`, or the context error, instead.
 
@@ -21,6 +24,7 @@
 
 ### Fixed
 
+- Changing a network from inside a node function blocked forever.
 - Emitting after a node function has returned could crash the process. The late data is dropped now.
 - `pipe.Merge` failed when it got the same stream more than once. The items are sent once for each time.
 - `AddLink` panicked on a negative `Size`. It returns `ErrBadLinkSize` now.
