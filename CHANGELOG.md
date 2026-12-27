@@ -22,6 +22,9 @@
 
 - `pipe.Batch` groups items by count and time. `pipe.BatchBy` does the same for each key.
 - `pipe.Rate` limits how many calls a step makes in a period of time.
+- `Take` passes on the first items and ends the input, so a pipeline can use only a part of endless input.
+- `pipe.Buffer` lets items wait in front of a step that is slow now and then.
+- `pipe.MergeAs` is `Merge` with a key for errors, metrics and drawings.
 - `Pipeline.Stats` reports what each step has done: items in and out, retries, failures, and where its time went.
 - `NodeError` tells which node has failed.
 - `StopOnDone` stops gracefully when the context passed to `Start` or `Run` is done.

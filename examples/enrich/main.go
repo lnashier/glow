@@ -89,7 +89,7 @@ func run() (err error) {
 		Capture(writeBatch[EnrichedOrder](enrichedFile), pipe.Key("write"))
 	done := enriched.Count(pipe.Key("done"))
 
-	rejected := pipe.Merge(
+	rejected := pipe.MergeAs("rejected",
 		badLines.Map(reject[string], pipe.Key("reject-line")),
 		badOrders.Map(reject[Order], pipe.Key("reject-order")),
 	)

@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lnashier/glow"
@@ -41,6 +42,8 @@ var (
 	ErrUnusedStream = errors.New("stream is not used")
 	// ErrBadReplicas is returned when a step has less than one replica.
 	ErrBadReplicas = errors.New("replicas must be positive")
+	// ErrBadBuffer is returned when [Buffer] is used with [Read], which has no input, or with a negative number.
+	ErrBadBuffer = errors.New("bad buffer")
 	// ErrOtherPipeline is returned when [Merge] gets streams of different pipelines.
 	ErrOtherPipeline = errors.New("stream belongs to another pipeline")
 	// ErrAlreadyBuilt is returned when a step is added after the pipeline was run or drawn.
@@ -73,6 +76,13 @@ type step struct {
 	upstream  []*step
 	consumers int  // number of steps using the data of this step
 	terminal  bool // set if the step doesn't send data
+
+	sink     bool // set if the step has work to do even if its data is not needed
+	optional bool // set if the upstream step can stop even if this one still needs data
+	demand   atomic.Pointer[demand]
+
+	bufferSet bool
+	buffer    int
 
 	callable bool // set if the step supports options about the calls of its function: Retry and Rate
 	retry    bool // set if retries are requested
@@ -113,6 +123,21 @@ func Replicas(n int) StepOpt {
 	}
 }
 
+// Buffer lets up to n items wait in front of the step while it is busy. By default, the previous step waits until the item
+// is taken.
+//
+// Use it when a step is slow only now and then, so that the other steps can go on meanwhile. It doesn't help when a step is
+// always slow, use [Replicas] then. The replicas of the step share the buffer. When the input comes from several nodes, such
+// as the replicas of the previous step, it is divided between them and rounded up.
+//
+// Items in the buffer are in progress, so they are dropped when the pipeline is stopped without a grace period.
+func Buffer(n int) StepOpt {
+	return func(s *step) {
+		s.bufferSet = true
+		s.buffer = n
+	}
+}
+
 // New creates an empty pipeline.
 func New(opt ...glow.NetworkOpt) *Pipeline {
 	return &Pipeline{net: glow.New(opt...)}
@@ -133,6 +158,7 @@ func (p *Pipeline) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	expect(steps)
 	for _, s := range steps {
 		if s.begin != nil {
 			s.begin()
@@ -199,6 +225,9 @@ func (p *Pipeline) append(kind string, s *step, opt []StepOpt, upstream ...*step
 	}
 	if s.replicas < 1 {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w", s.key, ErrBadReplicas))
+	}
+	if s.bufferSet && (s.buffer < 0 || len(upstream) == 0) {
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: number must not be negative, and Read has no input", s.key, ErrBadBuffer))
 	}
 	if s.retry && !s.callable {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w: not supported by the step", s.key, ErrBadRetry))
@@ -286,7 +315,7 @@ func (p *Pipeline) build() ([]*step, error) {
 		for _, key := range s.nodes() {
 			var m *meter
 			if !s.part {
-				m = &meter{}
+				m = &meter{step: s}
 				s.meters = append(s.meters, m)
 			}
 			check(key, s.add(key, m, opts...))
@@ -297,6 +326,7 @@ func (p *Pipeline) build() ([]*step, error) {
 	}
 
 	for _, s := range p.steps {
+		var inputs []string // nodes that send data to this step
 		for i, up := range s.upstream {
 			from := up.nodes()
 			if slices.Contains(s.upstream[:i], up) {
@@ -321,10 +351,12 @@ func (p *Pipeline) build() ([]*step, error) {
 				}
 				from = []string{share}
 			}
-			for _, x := range from {
-				for _, y := range s.nodes() {
-					check(y, p.net.AddLink(x, y))
-				}
+			inputs = append(inputs, from...)
+		}
+		for _, x := range inputs {
+			for _, y := range s.nodes() {
+				size := (s.buffer + len(inputs) - 1) / len(inputs)
+				check(y, p.net.AddLink(x, y, glow.Size(size)))
 			}
 		}
 	}

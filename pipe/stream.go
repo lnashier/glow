@@ -29,7 +29,22 @@ func Read[T any](p *Pipeline, f func(ctx context.Context, emit Emit[T]) error, o
 			_, err := typed.AddSource(p.net, key, func(ctx context.Context, emit Emit[T]) error {
 				m.set(busy)
 				defer m.set(idle)
-				return f(ctx, metered(m, emit))
+
+				ctx, cancel := context.WithCancel(ctx)
+				defer cancel()
+				go func() {
+					select {
+					case <-m.enough():
+						cancel()
+					case <-ctx.Done():
+					}
+				}()
+				err := f(ctx, metered(m, emit))
+				if m.unneeded() {
+					// It was told to stop, that is not a failure
+					return nil
+				}
+				return err
 			}, opt...)
 			return err
 		},
@@ -39,6 +54,15 @@ func Read[T any](p *Pipeline, f func(ctx context.Context, emit Emit[T]) error, o
 // Merge joins streams of the same type. Items of one stream stay in order, but there is no order between streams.
 // If a stream is given more than once, its items are sent that many times.
 func Merge[T any](first Stream[T], more ...Stream[T]) Stream[T] {
+	return merge(nil, first, more)
+}
+
+// MergeAs is like [Merge], with a key for the step. [Key] can't be used with Merge, as it only accepts streams.
+func MergeAs[T any](key string, first Stream[T], more ...Stream[T]) Stream[T] {
+	return merge([]StepOpt{Key(key)}, first, more)
+}
+
+func merge[T any](opt []StepOpt, first Stream[T], more []Stream[T]) Stream[T] {
 	p := first.p
 	upstream := []*step{first.step}
 	var err error
@@ -59,7 +83,7 @@ func Merge[T any](first Stream[T], more ...Stream[T]) Stream[T] {
 				return nil
 			}, opt)
 		},
-	}, nil, upstream...)}
+	}, opt, upstream...)}
 }
 
 // Map adds a step that emits zero or more items, of any type, for each item it receives.
@@ -126,13 +150,14 @@ func TryMap[T, Out any](s Stream[T], f func(ctx context.Context, in T, emit Emit
 	p := s.p
 	p.append("map", st, opt, s.step)
 
+	// Only the results count as needed, see Take
 	ok := p.appendPart("ok", &step{add: func(key string, m *meter, opt ...glow.NodeOpt) error {
 		return addNode(p, key, m, func(_ context.Context, in outcome[T, Out], emit Emit[Out]) error {
 			emitAll(in.data, emit)
 			return nil
 		}, opt)
 	}}, st)
-	failed := p.appendPart("failed", &step{add: func(key string, m *meter, opt ...glow.NodeOpt) error {
+	failed := p.appendPart("failed", &step{optional: true, add: func(key string, m *meter, opt ...glow.NodeOpt) error {
 		return addNode(p, key, m, func(_ context.Context, in outcome[T, Out], emit Emit[Failed[T]]) error {
 			if in.failed != nil {
 				emit(*in.failed)
@@ -215,7 +240,7 @@ func (s Stream[T]) Capture(f func(ctx context.Context, in T) error, opt ...StepO
 //
 // When the run ends early, items in progress are not returned.
 func TryCapture[T any](s Stream[T], f func(ctx context.Context, in T) error, opt ...StepOpt) Stream[Failed[T]] {
-	st := &step{callable: true}
+	st := &step{callable: true, sink: true}
 	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
 		if f == nil {
 			return glow.ErrNodeFunctionMissing
@@ -346,13 +371,16 @@ func (t turn) take(ctx context.Context, m *meter, f func() error) error {
 	}
 	defer func() { <-t }()
 
-	if ctx.Err() != nil {
-		// The run has ended while waiting
+	if ctx.Err() != nil || m.unneeded() {
+		// The run has ended while waiting, or the item is not needed
 		return nil
 	}
 	m.received()
 	defer m.set(idle)
 	err := f()
+	if err != nil && !errors.Is(err, glow.ErrNodeGoingAway) && m.unneeded() {
+		return nil
+	}
 	if err != nil && !errors.Is(err, glow.ErrNodeGoingAway) && ctx.Err() == nil {
 		m.gaveUp()
 	}

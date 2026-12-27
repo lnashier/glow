@@ -28,13 +28,15 @@ Call it at any time. Metrics are always on, so there is nothing to set up.
 A replica is always doing exactly one of the last four, so they add up to the length of the run times the number of
 replicas. Calls in progress are included: a call that hangs shows up as a step that stays busy.
 
+Items waiting in a `Buffer` count as `Out` of the previous step, but not yet as `In` of the next one.
+
 ## Find the slow step
 
 | Mostly    | What it means                                          | What to do                                           |
 |-----------|--------------------------------------------------------|------------------------------------------------------|
 | `Busy`    | This is the slow step.                                 | Add replicas, or make the function faster.           |
 | `Waiting` | The rate limit or the retries hold it back.            | Raise the limit, or find out why calls fail.         |
-| `Blocked` | A later step is slow.                                  | Look further down.                                   |
+| `Blocked` | A later step is slow.                                  | Look further down. `Buffer` helps with short delays. |
 | `Idle`    | An earlier step is slow, or there isn't enough input.  | Look further up.                                     |
 
 `Read` is the exception. Its function also waits for the input, such as a queue, and that time counts as `Busy`.

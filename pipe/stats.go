@@ -58,6 +58,8 @@ const (
 
 // meter measures one node. A nil meter does nothing.
 type meter struct {
+	step *step
+
 	mu       sync.Mutex // held only briefly
 	now      activity
 	since    time.Duration
@@ -169,6 +171,6 @@ func metered[T any](m *meter, emit Emit[T]) Emit[T] {
 	}
 	return func(data T) (ok bool) {
 		m.emit(1, func() { ok = emit(data) })
-		return ok
+		return ok && !m.unneeded()
 	}
 }

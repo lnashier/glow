@@ -119,12 +119,25 @@ compile.
 | `Filter`                        | Keeps the items that match.                                                |
 | `Peek`                          | Looks at the items without changing them.                                  |
 | `Batch`, `BatchBy`              | Groups items.                                                              |
-| `Merge`                         | Joins streams of the same type.                                            |
+| `Take`                          | Passes on the first items, then ends the input.                            |
+| `Merge`, `MergeAs`              | Joins streams of the same type.                                            |
 | `Capture`, `TryCapture`         | Consumes the items.                                                        |
 | `Collect`, `Count`              | Returns all the items, or their number, after the run.                     |
 
 A step processes one item at a time and keeps the order. `Replicas(n)` processes up to `n` items at a time, and the order is
 lost.
+
+`Take(n)` also works with input that has no end. Once it has enough items, the steps that only it was waiting for stop, and
+other branches go on:
+
+```go
+sample := pipe.Read(p, receive).Filter(isLarge).Take(10).Collect()
+```
+
+By default, a step hands an item over only when the next one is ready for it. `Buffer(n)` lets up to `n` items wait in front
+of a step that is slow now and then.
+
+`Key` names a step in errors, metrics and drawings. `Merge` accepts only streams, so use `MergeAs` to name it.
 
 ### Handle errors
 
@@ -211,6 +224,7 @@ see how much data has passed between the steps.
 - **Don't change shared data.** Every step that uses a stream receives the same values, not copies. Copy a slice, map or
   pointer before changing it, including the slices made by `Batch`.
 - **The slowest branch sets the pace.** When two steps use the same stream, the faster one waits for the slower one.
+  `Buffer` helps with short delays, `Replicas` with a step that is always slow.
 - **Close resources after `Run` returns, not after `Stop` returns.** Functions can still be running when `Stop` returns.
 - **Allow enough grace time.** When the grace period runs out, items in progress are dropped, and `Run` returns
   `glow.ErrGraceExceeded`.

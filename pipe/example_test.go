@@ -243,3 +243,52 @@ func ExamplePipeline_Run_service() {
 	// error: <nil>
 	// everything stored: true
 }
+
+// The input has no end. Read is told to stop once there are enough items.
+func ExampleStream_Take() {
+	p := pipe.New()
+	squares := pipe.Read(p, func(_ context.Context, emit pipe.Emit[int]) error {
+		for n := 1; emit(n); n++ {
+		}
+		return nil
+	}).Map(func(_ context.Context, n int, emit pipe.Emit[int]) error {
+		emit(n * n)
+		return nil
+	}).Take(5).Collect()
+
+	if err := p.Run(context.Background()); err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(squares.Value())
+	// Output: [1 4 9 16 25]
+}
+
+// The step is slow with the first item. The others wait in the buffer, so printing doesn't have to wait for it.
+func ExampleBuffer() {
+	p := pipe.New()
+	items := pipe.Read(p, from(1, 2, 3))
+	printed := make(chan struct{})
+
+	items.Capture(func(_ context.Context, n int) error {
+		fmt.Println("print", n)
+		if n == 3 {
+			close(printed)
+		}
+		return nil
+	})
+	items.Capture(func(_ context.Context, n int) error {
+		if n == 1 {
+			<-printed
+		}
+		return nil
+	}, pipe.Buffer(10))
+
+	if err := p.Run(context.Background()); err != nil {
+		fmt.Println(err)
+	}
+	// Output:
+	// print 1
+	// print 2
+	// print 3
+}

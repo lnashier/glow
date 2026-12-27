@@ -132,7 +132,7 @@ func newPipeline(logger *slog.Logger, queue *queue, accounts *accountAPI, db *da
 	)
 
 	// Messages that can never be processed are moved away, otherwise the queue would deliver them forever
-	rejected := pipe.Merge(
+	rejected := pipe.MergeAs("rejected",
 		malformed.Map(func(_ context.Context, f pipe.Failed[Message], emit pipe.Emit[Rejected]) error {
 			emit(Rejected{f.Item.Receipt, f.Item.Body, f.Err.Error()})
 			return nil
@@ -153,7 +153,7 @@ func newPipeline(logger *slog.Logger, queue *queue, accounts *accountAPI, db *da
 		return nil
 	}, pipe.Key("unstored"))
 
-	done := pipe.Merge(stored, rejected)
+	done := pipe.MergeAs("done", stored, rejected)
 	pipe.Batch(done, 10, 100*time.Millisecond, pipe.Key("batch-delete")).
 		Capture(queue.delete, pipe.Key("delete"), pipe.Retry(4, pipe.Exponential(10*time.Millisecond, time.Second)))
 	return p

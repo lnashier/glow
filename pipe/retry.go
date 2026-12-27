@@ -101,15 +101,14 @@ func (s *step) attempt(ctx context.Context, m *meter, f func() error) (int, bool
 	}
 }
 
-// sleep returns false if ctx is done first.
-func sleep(ctx context.Context, d time.Duration) bool {
-	if d <= 0 {
-		return ctx.Err() == nil
-	}
+// sleep returns false if ctx is done or enough is closed first.
+func sleep(ctx context.Context, enough <-chan struct{}, d time.Duration) bool {
 	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
+		return false
+	case <-enough:
 		return false
 	case <-timer.C:
 		return true
@@ -119,11 +118,11 @@ func sleep(ctx context.Context, d time.Duration) bool {
 // sleep is like the function sleep, and counts the time as waiting.
 func (m *meter) sleep(ctx context.Context, d time.Duration) bool {
 	if d <= 0 {
-		return sleep(ctx, d)
+		return ctx.Err() == nil && !m.unneeded()
 	}
 	m.set(waiting)
 	defer m.set(busy)
-	return sleep(ctx, d)
+	return sleep(ctx, m.enough(), d)
 }
 
 // process calls the function of a Map or TryMap step, and returns the items it has emitted.
@@ -133,7 +132,7 @@ func process[In, Out any](ctx context.Context, s *step, m *meter, in In, f func(
 		out = nil
 		return f(ctx, in, func(data Out) bool {
 			out = append(out, data)
-			return ctx.Err() == nil
+			return ctx.Err() == nil && !m.unneeded()
 		})
 	})
 	return out, attempts, done, err
