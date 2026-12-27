@@ -7,6 +7,7 @@ import (
 	"github.com/lnashier/glow/flow"
 	"github.com/lnashier/goarc"
 	xtime "github.com/lnashier/goarc/x/time"
+	"os"
 	"sync"
 	"time"
 )
@@ -86,8 +87,8 @@ func Run() {
 		Error()
 
 	if err != nil {
-		fmt.Println("Err: ", err)
-		return
+		fmt.Println("err:", err)
+		os.Exit(1)
 	}
 
 	PrintResults()

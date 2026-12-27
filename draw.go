@@ -3,6 +3,7 @@ package glow
 import (
 	"bytes"
 	"fmt"
+	"strings"
 	"text/template"
 )
 
@@ -12,7 +13,7 @@ const tmpl = `strict digraph {
 
     node [shape=ellipse]
 	{{ range .Nodes -}}
-		"{{ .Key }}"
+		"{{ nodeKey . }}"
 		[
 			label="{{ nodeProp "label" . }}",
 			style="{{ nodeProp "style" . }}",
@@ -29,15 +30,21 @@ const tmpl = `strict digraph {
     {{ end }}
 }`
 
+// escapeDOT makes a string safe to be used inside a quoted DOT string.
+var escapeDOT = strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace
+
 // DOT describes the Network.
 func DOT(n *Network) ([]byte, error) {
 	t := template.New("tmpl")
 	t.Funcs(template.FuncMap{
+		"nodeKey": func(node *Node) string {
+			return escapeDOT(node.Key())
+		},
 		"fromNode": func(link *Link) string {
-			return link.x.Key()
+			return escapeDOT(link.x.Key())
 		},
 		"toNode": func(link *Link) string {
-			return link.y.Key()
+			return escapeDOT(link.y.Key())
 		},
 		"netProp": func(prop string) any {
 			switch prop {
@@ -50,7 +57,7 @@ func DOT(n *Network) ([]byte, error) {
 		"nodeProp": func(prop string, node *Node) any {
 			switch prop {
 			case "label":
-				return fmt.Sprintf("%s\n(%s)", node.key, node.Uptime())
+				return fmt.Sprintf("%s\n(%s)", escapeDOT(node.Key()), node.Uptime())
 			case "color":
 				switch {
 				case len(n.Egress(node.Key())) > 0 && node.distributor:

@@ -127,6 +127,8 @@ func Read(rf func(context.Context, func(any)) error) StepOpt {
 // It processes each input element and emits zero or more transformed data points using the 'emit' function.
 // The emitted data can be of any type.
 // Typically, this step is an intermediate step enabling data transformation operations.
+// The function is called concurrently if this step has replicas, or there is more than one upstream step or replica.
+// The same applies to Filter and Capture.
 func Map(mf func(ctx context.Context, in any, emit func(any)) error) StepOpt {
 	return func(o *stepOpts) {
 		o.kind = MapStep
@@ -136,6 +138,7 @@ func Map(mf func(ctx context.Context, in any, emit func(any)) error) StepOpt {
 
 // Peek allows observing the data stream without modifying it, typically
 // for debugging, logging, or monitoring purposes.
+// The function is called concurrently if there is more than one upstream step or replica.
 func Peek(pf func(in any)) StepOpt {
 	return func(o *stepOpts) {
 		o.kind = PeekStep
@@ -149,8 +152,8 @@ func Peek(pf func(in any)) StepOpt {
 
 // Combine merges the elements of multiple streams into a single stream, concatenating
 // all the data points from the individual streams in the order they arrive.
-// This enforces the flow to become linear, ensuring that each data point is
-// processed sequentially.
+// This makes the flow linear: a single next step receives one data point at a time.
+// Data points of the same stream stay in order, there is no order between streams.
 // The combined stream can then be broadcast or distributed.
 func Combine() StepOpt {
 	return func(o *stepOpts) {

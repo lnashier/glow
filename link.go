@@ -109,6 +109,7 @@ func (l *Link) Uptime() time.Duration {
 
 // AddLink connects from-node to to-node.
 // Once the Link is made, nodes are said to be communicating over the Link in the direction from -> to.
+// If the Link was removed earlier, it is replaced with a new Link.
 // See:
 //   - RemoveLink
 //   - PauseLink
@@ -132,6 +133,13 @@ func (n *Network) AddLink(from, to string, opt ...LinkOpt) error {
 	// Network could have been modified while waiting
 	if err = n.canLink(from, to); err != nil {
 		return err
+	}
+
+	// A removed Link is replaced, as if the Network was purged
+	if link, _ := n.link(from, to); link != nil {
+		if err = n.removeLink(link); err != nil {
+			return err
+		}
 	}
 
 	xNode, yNode := n.nodes[from], n.nodes[to]
@@ -171,10 +179,7 @@ func (n *Network) AddLink(from, to string, opt ...LinkOpt) error {
 
 // canLink checks if from-node can be connected to to-node. Network must be locked by the caller.
 func (n *Network) canLink(from, to string) error {
-	if link, _ := n.link(from, to); link != nil {
-		if link.removed.Load() {
-			return ErrNetworkNeedPurging
-		}
+	if link, _ := n.link(from, to); link != nil && !link.removed.Load() {
 		return ErrLinkAlreadyExists
 	}
 	for _, key := range []string{from, to} {

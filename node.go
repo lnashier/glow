@@ -30,6 +30,11 @@ import (
 //     When EmitFunc is set, the Network pushes data to EmitFunc, and it emits zero or more data points back
 //     to the Network through the supplied callback emit function.
 //
+// Concurrency:
+//   - The Node function is called one at a time for the data coming over the same Link, in the order it was sent.
+//   - Calls for different ingress links run concurrently. The function of a Node with more than one ingress Link
+//     must be safe for concurrent use.
+//
 // Node going away:
 //   - A Node can leave the running session by returning ErrNodeGoingAway from its function.
 //     The function is not called for any more incoming data, and outgoing links are closed.

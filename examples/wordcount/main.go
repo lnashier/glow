@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/lnashier/glow/flow"
 	"github.com/lnashier/glow/flow/plug"
+	"os"
 	"strings"
 	"time"
 )
@@ -36,6 +37,7 @@ func main() {
 		Error()
 
 	if err != nil {
-		fmt.Println(err)
+		fmt.Println("err:", err)
+		os.Exit(1)
 	}
 }

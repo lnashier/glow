@@ -6,6 +6,7 @@ import (
 	"github.com/lnashier/glow/flow"
 	"github.com/lnashier/goarc"
 	"math/rand"
+	"os"
 	"time"
 )
 
@@ -54,6 +55,6 @@ func main() {
 
 	if err != nil {
 		fmt.Println("err:", err)
-		return
+		os.Exit(1)
 	}
 }

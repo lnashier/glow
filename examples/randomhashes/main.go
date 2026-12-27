@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/lnashier/glow/flow"
 	"github.com/lnashier/goarc"
+	"os"
 	"strings"
 	"time"
 )
@@ -70,6 +71,6 @@ func main() {
 
 	if err != nil {
 		fmt.Println("err:", err)
-		return
+		os.Exit(1)
 	}
 }

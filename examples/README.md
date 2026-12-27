@@ -1,5 +1,11 @@
 # Examples
 
+To check that all the examples run and stop cleanly:
+
+```
+./examples/run.sh
+```
+
 [Abstracts](abstracts)
 
 [Plans](plans)

@@ -3,6 +3,8 @@ package flow_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -108,5 +110,36 @@ func TestPlanBuildErrorIsKept(t *testing.T) {
 		if err := plan.Run(context.Background()).Error(); err == nil {
 			t.Error("want an error for a connection to an unknown step")
 		}
+	}
+}
+
+func TestPlanRunsAfterFailedDraw(t *testing.T) {
+	// a file can't be used as a directory
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	err := flow.Sequential().
+		Read(readN(5)).
+		Count(func(num int) { count = num }).
+		Draw(filepath.Join(file, "network.gv")).
+		Run(context.Background()).
+		Error()
+	if err == nil {
+		t.Error("want the draw error")
+	}
+	if count != 5 {
+		t.Errorf("counted %d, want 5", count)
+	}
+}
+
+func TestPlanDrawCreatesDirectory(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "bin", "network.gv")
+	if err := flow.Sequential().Read(readN(1)).Count(func(int) {}).Draw(name).Error(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(name); err != nil {
+		t.Error(err)
 	}
 }

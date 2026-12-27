@@ -18,9 +18,10 @@ type Plan struct {
 	callbacks []func()
 	runMu     sync.Mutex // allows one run at a time
 
-	errMu  sync.Mutex // guards the errors below
-	err    error      // error of building or drawing the Plan, the Plan can't run anymore
-	runErr error      // error of the last run
+	errMu   sync.Mutex // guards the errors below
+	err     error      // error of building the Plan, the Plan can't run
+	runErr  error      // error of the last run
+	drawErr error      // errors of drawing the Plan, the Plan can still run
 }
 
 func New(opt ...glow.NetworkOpt) *Plan {
@@ -66,9 +67,15 @@ func (p *Plan) Stop() *Plan {
 	return p
 }
 
+// Draw saves a DOT description of the Plan to the specified path.
+// The Plan can still run if drawing fails, the error is available from Error.
 func (p *Plan) Draw(name string) *Plan {
 	p.build()
-	p.appendError(help.Draw(p.net, name))
+	err := help.Draw(p.net, name)
+
+	p.errMu.Lock()
+	defer p.errMu.Unlock()
+	p.drawErr = joinErrors(p.drawErr, err)
 	return p
 }
 
@@ -77,11 +84,11 @@ func (p *Plan) Uptime(uf func(d time.Duration)) *Plan {
 	return p
 }
 
-// Error retrieves any error that occurred during the building and the last execution of the pipeline.
+// Error retrieves any error that occurred during the building, drawing and the last execution of the pipeline.
 func (p *Plan) Error() error {
 	p.errMu.Lock()
 	defer p.errMu.Unlock()
-	return joinErrors(p.err, p.runErr)
+	return joinErrors(joinErrors(p.err, p.runErr), p.drawErr)
 }
 
 func (p *Plan) buildError() error {

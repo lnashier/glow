@@ -1,6 +1,7 @@
 # 🌟Computational Framework
 
 [![GoDoc](https://pkg.go.dev/badge/github.com/lnashier/glow)](https://pkg.go.dev/github.com/lnashier/glow)
+[![CI](https://github.com/lnashier/glow/actions/workflows/ci.yml/badge.svg)](https://github.com/lnashier/glow/actions/workflows/ci.yml)
 [![Go Report Card](https://goreportcard.com/badge/github.com/lnashier/glow)](https://goreportcard.com/report/github.com/lnashier/glow)
 
 The `glow` is an idiomatic general purpose computational framework.
@@ -40,6 +41,11 @@ it returns control back to the Network.
 ```
 func(ctx context.Context, data any, emit func(any)) error
 ```
+
+### Concurrency
+
+A Node Function is called one at a time for the data coming over the same Link. Calls for different ingress Links run
+concurrently, so the function of a Node with more than one ingress Link must be safe for concurrent use.
 
 ## Node
 

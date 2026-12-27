@@ -3,7 +3,8 @@ package glow
 import "errors"
 
 var (
-	ErrEmptyNetwork       = errors.New("network is empty")
+	ErrEmptyNetwork = errors.New("network is empty")
+	// Deprecated: ErrNetworkNeedPurging is not returned anymore, removed links can be added back without purging.
 	ErrNetworkNeedPurging = errors.New("network needs purging")
 
 	ErrNodeNotFound        = errors.New("node not found")

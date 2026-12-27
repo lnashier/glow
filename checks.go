@@ -1,6 +1,6 @@
 package glow
 
-// checkCycle returns true if a new Link would make a cycle. Network must be locked by the caller.
+// checkCycle returns true if a new Link would make a cycle. Removed links are ignored. Network must be locked by the caller.
 func (n *Network) checkCycle(from, to string) bool {
 	if from == to {
 		return true
@@ -32,7 +32,9 @@ func dfs(n *Network, root string, callback func(string) bool) {
 			visited[node] = true
 
 			for _, link := range n.ingress[node] {
-				stack = append(stack, link.x.Key())
+				if !link.removed.Load() {
+					stack = append(stack, link.x.Key())
+				}
 			}
 		}
 	}

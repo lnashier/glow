@@ -27,6 +27,7 @@ When contributing code, please follow these guidelines:
 
 4. **Tests**: If you're adding new functionality or fixing a bug, please include tests to ensure that your changes work
    as expected and do not introduce regressions.
+   Run `go test -race ./...` and `./examples/run.sh` before opening a pull request.
 
 5. **Documentation**: Update any relevant documentation, including code comments, README files, and user guides, to
    reflect your changes.
