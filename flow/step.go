@@ -61,7 +61,8 @@ type stepOpts struct {
 	replicas    int
 	distributor bool
 	connections []string
-	callback    func()
+	reset       func() // prepares the step for a new run
+	callback    func() // reports the result of a complete run
 }
 
 func (o *stepOpts) apply(opt ...StepOpt) *stepOpts {
@@ -206,12 +207,18 @@ func Capture(cf func(ctx context.Context, in any) error) StepOpt {
 //	> 0 if a is greater than b.
 //
 // As a terminal step in the pipeline, it does not emit data, marking the end of the data processing flow.
+// Every run starts with an empty collection. The callback is not called if the run fails or its context is done.
 func Collect(cb func([]any), compare func(a any, b any) int) StepOpt {
 	return func(o *stepOpts) {
 		o.kind = CollectStep
 
 		mu := &sync.Mutex{}
 		var tokens []any
+		o.reset = func() {
+			mu.Lock()
+			defer mu.Unlock()
+			tokens = nil
+		}
 		o.callback = func() {
 			cb(tokens)
 		}
@@ -238,11 +245,15 @@ func Collect(cb func([]any), compare func(a any, b any) int) StepOpt {
 
 // Count keeps track of the number of elements in the input data stream.
 // Being a terminal step in the pipeline, it does not emit data.
+// Every run starts from zero. The callback is not called if the run fails or its context is done.
 func Count(cb func(num int)) StepOpt {
 	return func(o *stepOpts) {
 		o.kind = CountStep
 
 		var count atomic.Int64
+		o.reset = func() {
+			count.Store(0)
+		}
 		o.callback = func() {
 			cb(int(count.Load()))
 		}

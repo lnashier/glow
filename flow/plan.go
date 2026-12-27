@@ -14,8 +14,13 @@ type Plan struct {
 	net       *glow.Network
 	once      *sync.Once
 	opts      []*stepOpts
-	err       error
+	resets    []func()
 	callbacks []func()
+	runMu     sync.Mutex // allows one run at a time
+
+	errMu  sync.Mutex // guards the errors below
+	err    error      // error of building or drawing the Plan, the Plan can't run anymore
+	runErr error      // error of the last run
 }
 
 func New(opt ...glow.NetworkOpt) *Plan {
@@ -30,23 +35,34 @@ func (p *Plan) Step(opt ...StepOpt) *Plan {
 	return p
 }
 
+// Run runs the Plan and waits for it to finish. Every run starts fresh.
+// Results are reported only if the run is complete or ended by Stop.
 func (p *Plan) Run(ctx context.Context) *Plan {
+	p.runMu.Lock()
+	defer p.runMu.Unlock()
+
 	p.build()
-	if p.err == nil {
-		p.appendError(p.net.Start(ctx))
-		if p.err == nil {
-			for _, callback := range p.callbacks {
-				callback()
-			}
-		}
+	if p.buildError() != nil {
+		return p
+	}
+
+	p.setRunError(nil)
+	for _, reset := range p.resets {
+		reset()
+	}
+	if err := p.net.Start(ctx); err != nil {
+		p.setRunError(err)
+		return p
+	}
+	for _, callback := range p.callbacks {
+		callback()
 	}
 	return p
 }
 
+// Stop ends the current run. See glow.Network.Stop.
 func (p *Plan) Stop() *Plan {
-	if p.err == nil {
-		p.appendError(p.net.Stop())
-	}
+	p.appendError(p.net.Stop())
 	return p
 }
 
@@ -61,9 +77,23 @@ func (p *Plan) Uptime(uf func(d time.Duration)) *Plan {
 	return p
 }
 
-// Error retrieves any error that occurred during the building and execution of the pipeline.
+// Error retrieves any error that occurred during the building and the last execution of the pipeline.
 func (p *Plan) Error() error {
+	p.errMu.Lock()
+	defer p.errMu.Unlock()
+	return joinErrors(p.err, p.runErr)
+}
+
+func (p *Plan) buildError() error {
+	p.errMu.Lock()
+	defer p.errMu.Unlock()
 	return p.err
+}
+
+func (p *Plan) setRunError(err error) {
+	p.errMu.Lock()
+	defer p.errMu.Unlock()
+	p.runErr = err
 }
 
 func (p *Plan) build() {
@@ -110,7 +140,10 @@ func (p *Plan) build() {
 
 			steps[opts.key] = replicas
 
-			if opts.callback != nil && p.Error() == nil {
+			if opts.reset != nil {
+				p.resets = append(p.resets, opts.reset)
+			}
+			if opts.callback != nil {
 				p.callbacks = append(p.callbacks, opts.callback)
 			}
 		}
@@ -134,11 +167,18 @@ func (p *Plan) build() {
 }
 
 func (p *Plan) appendError(err error) {
-	if err != nil {
-		if p.err != nil {
-			p.err = fmt.Errorf("%w %w", p.err, err)
-		} else {
-			p.err = err
-		}
+	p.errMu.Lock()
+	defer p.errMu.Unlock()
+	p.err = joinErrors(p.err, err)
+}
+
+func joinErrors(a, b error) error {
+	switch {
+	case a == nil:
+		return b
+	case b == nil:
+		return a
+	default:
+		return fmt.Errorf("%w %w", a, b)
 	}
 }

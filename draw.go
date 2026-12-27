@@ -77,16 +77,16 @@ func DOT(n *Network) ([]byte, error) {
 				return fmt.Sprintf("%d\n  (%s)", link.Tally(), link.Uptime())
 			case "color":
 				switch {
-				case link.paused:
+				case link.paused.Load():
 					return "gray"
-				case link.removed:
+				case link.removed.Load():
 					return "red"
 				default:
 					return "lightblue"
 				}
 			case "arrowhead":
 				switch {
-				case link.paused || link.removed:
+				case link.paused.Load() || link.removed.Load():
 					return "none"
 				default:
 					return "normal"

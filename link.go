@@ -13,17 +13,18 @@ import (
 //   - Closed - The Link enters the closed state when the Link.From Node goes away.
 //     The Link remains in this state until a new session (Network.Start) or system restart.
 //   - Paused - The Link enters the paused state when Network.PauseLink is called.
+//     A Node with all of its ingress links paused stays idle, its function is not called.
 //     The Link remains in this state until resumed (Network.ResumeLink) or system restart.
 //   - Removed - The Link enters the removed state when Network.RemoveLink is called.
 //     The Link remains in this state until added back (Network.AddLink) or system restart.
 type Link struct {
 	x       *Node
 	y       *Node
-	paused  bool
-	removed bool
+	paused  atomic.Bool
+	removed atomic.Bool
 	ch      *channel
 	size    int
-	tally   int
+	tally   atomic.Int64
 }
 
 // channel carries data over the Link.
@@ -78,22 +79,29 @@ func Size(k int) LinkOpt {
 
 // Tally returns the total count of data transmitted over the link thus far.
 func (l *Link) Tally() int {
-	return l.tally
+	return int(l.tally.Load())
 }
 
+// active returns true if data can flow over the Link.
+func (l *Link) active() bool {
+	return !l.paused.Load() && !l.removed.Load()
+}
+
+// Uptime returns how long both ends of the Link have been running, or ran the last time.
 func (l *Link) Uptime() time.Duration {
-	if l.removed || l.paused {
+	if !l.active() {
 		return 0
 	}
-	if !l.x.session.start.IsZero() && !l.y.session.start.IsZero() {
-		stop := l.x.session.stop
+	x, y := l.x.session.times(), l.y.session.times()
+	if !x.start.IsZero() && !y.start.IsZero() {
+		stop := x.stop
 		if stop.IsZero() {
-			stop = l.y.session.stop
+			stop = y.stop
 		}
 		if stop.IsZero() {
 			stop = time.Now()
 		}
-		return stop.Sub(l.y.session.start)
+		return stop.Sub(y.start)
 	}
 
 	return 0
@@ -106,24 +114,12 @@ func (l *Link) Uptime() time.Duration {
 //   - PauseLink
 //   - ResumeLink
 func (n *Network) AddLink(from, to string, opt ...LinkOpt) error {
-	if link, _ := n.link(from, to); link != nil {
-		if link.removed {
-			return ErrNetworkNeedPurging
-		}
-		return ErrLinkAlreadyExists
-	}
-
-	xNode, err := n.Node(from)
+	// Fail early, without waiting for the session in progress
+	n.mu.RLock()
+	err := n.canLink(from, to)
+	n.mu.RUnlock()
 	if err != nil {
 		return err
-	}
-	yNode, err := n.Node(to)
-	if err != nil {
-		return err
-	}
-
-	if n.preventCycles && n.checkCycle(from, to) {
-		return ErrCyclesNotAllowed
 	}
 
 	// check if the session is in progress
@@ -132,6 +128,13 @@ func (n *Network) AddLink(from, to string, opt ...LinkOpt) error {
 
 	n.mu.Lock()
 	defer n.mu.Unlock()
+
+	// Network could have been modified while waiting
+	if err = n.canLink(from, to); err != nil {
+		return err
+	}
+
+	xNode, yNode := n.nodes[from], n.nodes[to]
 
 	link := &Link{
 		x: xNode,
@@ -166,6 +169,25 @@ func (n *Network) AddLink(from, to string, opt ...LinkOpt) error {
 	return nil
 }
 
+// canLink checks if from-node can be connected to to-node. Network must be locked by the caller.
+func (n *Network) canLink(from, to string) error {
+	if link, _ := n.link(from, to); link != nil {
+		if link.removed.Load() {
+			return ErrNetworkNeedPurging
+		}
+		return ErrLinkAlreadyExists
+	}
+	for _, key := range []string{from, to} {
+		if _, ok := n.nodes[key]; !ok {
+			return ErrNodeNotFound
+		}
+	}
+	if n.preventCycles && n.checkCycle(from, to) {
+		return ErrCyclesNotAllowed
+	}
+	return nil
+}
+
 // RemoveLink disconnects "from" Node and "to" Node.
 // See:
 //   - AddLink
@@ -184,7 +206,7 @@ func (n *Network) RemoveLink(from, to string) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
-	link.removed = true
+	link.removed.Store(true)
 
 	return nil
 }
@@ -206,7 +228,7 @@ func (n *Network) PauseLink(from, to string) error {
 		return err
 	}
 
-	if link.paused {
+	if link.paused.Load() {
 		// parity with AddLink
 		return ErrLinkAlreadyPaused
 	}
@@ -218,7 +240,9 @@ func (n *Network) PauseLink(from, to string) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
-	link.paused = true
+	if !link.paused.CompareAndSwap(false, true) {
+		return ErrLinkAlreadyPaused
+	}
 
 	return nil
 }
@@ -239,7 +263,7 @@ func (n *Network) ResumeLink(from, to string) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
-	link.paused = false
+	link.paused.Store(false)
 
 	return nil
 }
@@ -253,7 +277,7 @@ func (n *Network) Link(from, to string) (*Link, error) {
 	if err != nil {
 		return nil, err
 	}
-	if link.removed {
+	if link.removed.Load() {
 		return nil, ErrLinkNotFound
 	}
 
@@ -338,7 +362,7 @@ func (n *Network) refreshEgress(node *Node) {
 		link.ch.readers.Store(0)
 	}
 	for _, link := range egress {
-		if !link.paused && !link.removed {
+		if link.active() {
 			link.ch.readers.Add(1)
 		}
 	}
@@ -359,7 +383,7 @@ func (l *Link) abandon(ctx context.Context) {
 			if !ok {
 				return
 			}
-			l.tally++
+			l.tally.Add(1)
 		}
 	}
 }

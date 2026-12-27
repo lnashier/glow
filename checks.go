@@ -1,12 +1,10 @@
 package glow
 
+// checkCycle returns true if a new Link would make a cycle. Network must be locked by the caller.
 func (n *Network) checkCycle(from, to string) bool {
 	if from == to {
 		return true
 	}
-
-	n.mu.RLock()
-	defer n.mu.RUnlock()
 
 	cycle := false
 	dfs(n, from, func(node string) bool {

@@ -82,7 +82,7 @@ func (s *Seq) Uptime(uf func(d time.Duration)) *Seq {
 }
 
 func (s *Seq) Error() error {
-	return s.plan.err
+	return s.plan.Error()
 }
 
 func (s *Seq) step(kind StepKind, opt ...StepOpt) *Seq {

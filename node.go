@@ -44,8 +44,32 @@ type Node struct {
 }
 
 type nodeSession struct {
-	start time.Time
-	stop  time.Time
+	mu     sync.Mutex
+	uptime uptime
+}
+
+func (s *nodeSession) begin() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.uptime.begin()
+}
+
+func (s *nodeSession) end() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.uptime.end()
+}
+
+func (s *nodeSession) reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.uptime = uptime{}
+}
+
+func (s *nodeSession) times() uptime {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.uptime
 }
 
 type NodeOpt func(*Node)
@@ -54,14 +78,10 @@ func (n *Node) Key() string {
 	return n.key
 }
 
+// Uptime returns how long the Node has been running, or ran the last time.
 func (n *Node) Uptime() time.Duration {
-	if n.session.start.IsZero() {
-		return 0
-	}
-	if n.session.stop.IsZero() {
-		return time.Since(n.session.start)
-	}
-	return n.session.stop.Sub(n.session.start)
+	up := n.session.times()
+	return up.duration()
 }
 
 func (n *Node) apply(opt ...NodeOpt) {
@@ -238,31 +258,44 @@ func (n *Network) Terminals() []string {
 	return keys
 }
 
-func (n *Network) nodeUp(ctx context.Context, node *Node) error {
+// nodeUp runs the Node until its work is done or ctx is done.
+// If the Node is a seed-node, it is also told to stop when seedCtx is done.
+func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 	n.log("Node(%s) coming up", node.Key())
 	defer n.log("Node(%s) shut down", node.Key())
 
-	ingress := slices.DeleteFunc(n.Ingress(node.Key()), func(l *Link) bool {
-		return l.paused || l.removed
-	})
-	egress := slices.DeleteFunc(n.Egress(node.Key()), func(l *Link) bool {
-		return l.paused || l.removed
-	})
+	removed := func(l *Link) bool {
+		return l.removed.Load()
+	}
+	paused := func(l *Link) bool {
+		return l.paused.Load()
+	}
+	ingress := slices.DeleteFunc(n.Ingress(node.Key()), removed)
+	egress := slices.DeleteFunc(n.Egress(node.Key()), removed)
+	isolated := len(ingress) == 0 && len(egress) == 0
+	seed := len(ingress) == 0
+	ingress = slices.DeleteFunc(ingress, paused)
+	egress = slices.DeleteFunc(egress, paused)
 
 	n.log("Node(%s) ingress(%v) egress(%v)", node.Key(), ingress, egress)
 
-	if len(ingress) == 0 && len(egress) == 0 {
+	if isolated {
 		if n.ignoreIsolatedNodes {
 			return nil
 		}
 		return ErrIsolatedNodeFound
 	}
 
-	node.session.start = time.Now()
-	node.session.stop = time.Time{}
-	defer func() {
-		node.session.stop = time.Now()
-	}()
+	if len(ingress) == 0 && (!seed || len(egress) == 0) {
+		// Links are paused, so there is no data to receive or nowhere to send it.
+		// Downstream nodes should not wait for this Node.
+		n.log("Node(%s) is idle", node.Key())
+		n.closeEgress(node)
+		return nil
+	}
+
+	node.session.begin()
+	defer node.session.end()
 
 	// departed is closed when the Node goes away before its ingress links are closed.
 	departed := make(chan struct{})
@@ -320,6 +353,10 @@ func (n *Network) nodeUp(ctx context.Context, node *Node) error {
 							n.log("Seed(%s) Err: %v", node.Key(), nodeErr)
 							return nodeErr
 						}
+						if nodeData == nil && ctx.Err() != nil {
+							// Nothing was produced as the seed-node was told to stop
+							return nil
+						}
 						emit(nodeData)
 					}
 				}
@@ -329,15 +366,25 @@ func (n *Network) nodeUp(ctx context.Context, node *Node) error {
 		nodeWg, nodeCtx := errgroup.WithContext(ctx)
 		nodeDataCh := make(chan any)
 
+		// Node function is told to stop when seeding is stopped,
+		// but data it has already produced is still sent.
+		seedingCtx, seedingCancel := context.WithCancel(nodeCtx)
+		defer seedingCancel()
+		defer context.AfterFunc(seedCtx, seedingCancel)()
+
 		nodeWg.Go(func() error {
 			// There is no incoming data, so nothing is passed to node function.
-			nodeErr := nf(nodeCtx, nil, func(nodeData any) {
+			nodeErr := nf(seedingCtx, nil, func(nodeData any) {
 				select {
 				case <-nodeCtx.Done():
 				case nodeDataCh <- nodeData:
 				}
 			})
 			close(nodeDataCh)
+			if errors.Is(nodeErr, context.Canceled) && seedCtx.Err() != nil && nodeCtx.Err() == nil {
+				// Stopping is not a failure
+				return nil
+			}
 			return nodeErr
 		})
 
@@ -436,7 +483,7 @@ func (n *Network) nodeUp(ctx context.Context, node *Node) error {
 								close(nodeDataCh)
 								return nil
 							}
-							ingressLink.tally++
+							ingressLink.tally.Add(1)
 							n.log("Node(%s/%s) Received Data(%v) From(%s)", node.Key(), ingressLink.y.Key(), inData, ingressLink.x.Key())
 
 							nodeErr := nf(inDataCtx, inData, func(nodeData any) {
@@ -552,7 +599,7 @@ func (n *Network) nodeUp(ctx context.Context, node *Node) error {
 							n.log("Terminal(%s/%s) To Node(%s) Link Closed", node.Key(), ingressLink.y.Key(), ingressLink.x.Key())
 							return nil
 						}
-						ingressLink.tally++
+						ingressLink.tally.Add(1)
 						n.log("Terminal(%s/%s) Received Data(%v) From(%s)", node.Key(), ingressLink.y.Key(), inData, ingressLink.x.Key())
 
 						nodeErr := nf(nodeCtx, inData, func(any) {})
@@ -584,7 +631,7 @@ func (n *Network) nodeUp(ctx context.Context, node *Node) error {
 // refreshNodes renews the nodeSession and opens all outgoing Link(s) for all the Node(s).
 func (n *Network) refreshNodes() {
 	for _, node := range n.Nodes() {
-		node.session = nodeSession{}
+		node.session.reset()
 		n.refreshEgress(node)
 	}
 }

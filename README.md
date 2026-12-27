@@ -69,6 +69,7 @@ A Link represents a connection between two Nodes, facilitating data flow from on
 ### Paused Link
 
 A Paused Link temporarily stops the flow of data between Nodes without removing the Link itself from the Network.
+A Node stays idle when all of its ingress Links are paused.
 
 ### Removed Link
 
@@ -91,6 +92,28 @@ downstream Nodes.
 
 A Session represents a single instance of data processing within the Network. It tracks the state and progress of data
 as it moves through the Nodes and Links.
+
+### Ending a Session
+
+`Start` blocks until the Session ends:
+
+| Session ends when                      | `Start` returns   |
+|----------------------------------------|-------------------|
+| all Nodes are done                     | `nil`             |
+| `Stop` is called                       | `nil`             |
+| the context passed to `Start` is done  | the context error |
+| a Node fails                           | the Node error    |
+
+By default, `Stop` terminates all communications right away. With `StopGracetime`, seed-nodes are told to stop first
+through their context, and data already in the Network is processed. If that takes longer than the grace period,
+communications are terminated. A Network with cycles usually takes the whole grace period, as data keeps going around.
+
+If `Stop` is called before the Network has ever been started, the next `Start` returns right away.
+
+### Node Going Away
+
+A Node can leave the Session by returning `ErrNodeGoingAway`. Data still sent to it is dropped, or taken over by the
+other Nodes if the sender is in Distributor Mode. The Node is back in the next Session.
 
 ## Integrity Checks
 
