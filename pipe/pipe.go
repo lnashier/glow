@@ -78,8 +78,11 @@ type step struct {
 	maxOpenSet bool
 	maxOpen    int
 
-	// add adds a Node for one replica
-	add func(key string, opt ...glow.NodeOpt) error
+	part   bool     // set if the step is a part of another one
+	meters []*meter // one for each replica
+
+	// add adds a Node for one replica. The meter is nil if the step is a part of another one.
+	add func(key string, m *meter, opt ...glow.NodeOpt) error
 	// begin and complete are called before a run, and after a complete run
 	begin    func()
 	complete func()
@@ -125,7 +128,10 @@ func (p *Pipeline) Run(ctx context.Context) error {
 			s.begin()
 		}
 	}
-	if err = p.net.Start(ctx); err != nil {
+	measure(steps, idle)
+	err = p.net.Start(ctx)
+	measure(steps, off)
+	if err != nil {
 		return err
 	}
 	for _, s := range steps {
@@ -134,6 +140,15 @@ func (p *Pipeline) Run(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// measure tells all the nodes what they are doing now.
+func measure(steps []*step, a activity) {
+	for _, s := range steps {
+		for _, m := range s.meters {
+			m.set(a)
+		}
+	}
 }
 
 // Stop ends the current run. See [glow.Network.Stop].
@@ -201,6 +216,7 @@ func (p *Pipeline) appendPart(name string, s *step, of *step) *step {
 
 	s.key = of.key + "-" + name
 	s.replicas = 1
+	s.part = true
 	return p.connect(s, []*step{of})
 }
 
@@ -257,7 +273,12 @@ func (p *Pipeline) build() ([]*step, error) {
 			opts = append(opts, glow.Distributor())
 		}
 		for _, key := range s.nodes() {
-			check(key, s.add(key, opts...))
+			var m *meter
+			if !s.part {
+				m = &meter{}
+				s.meters = append(s.meters, m)
+			}
+			check(key, s.add(key, m, opts...))
 		}
 	}
 	if len(p.errs) > 0 {

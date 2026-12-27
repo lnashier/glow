@@ -98,6 +98,33 @@ ids.Map(getCustomer, pipe.Replicas(8), pipe.Rate(50, time.Second))
 The same option can be used for more than one step to share the limit. See [rate limiting](docs/rate-limiting.md) for
 details.
 
+### Metrics
+
+`Stats` tells what each step has done so far, also while the pipeline is running. It shows which step is slow:
+
+```go
+for _, s := range p.Stats() {
+	fmt.Println(s.Step, s.In, s.Out, s.Retries, s.Failed, s.Busy, s.Blocked)
+}
+```
+
+See [metrics](docs/metrics.md) for details.
+
+### Services
+
+With `StopOnDone`, a pipeline stops reading and finishes the data in progress when the process is told to exit:
+
+```go
+p := pipe.New(glow.StopOnDone(), glow.StopGracetime(10*time.Second))
+// add steps
+
+ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+defer cancel()
+err := p.Run(ctx) // nil after a signal
+```
+
+See [an example of a service](examples/ingest) that reads from a queue, stores batches, and recovers from failures.
+
 ### Testing
 
 Pipelines work with the simulated time of `testing/synctest`, so delays, batches and rate limits can be tested without
@@ -239,16 +266,18 @@ as it moves through the Nodes and Links.
 
 `Start` blocks until the Session ends:
 
-| Session ends when                      | `Start` returns   |
-|----------------------------------------|-------------------|
-| all Nodes are done                     | `nil`             |
-| `Stop` is called                       | `nil`             |
-| the context passed to `Start` is done  | the context error |
-| a Node fails                           | the Node error    |
+| Session ends when                     | `Start` returns                               |
+|---------------------------------------|-----------------------------------------------|
+| all Nodes are done                    | `nil`                                         |
+| `Stop` is called                      | `nil`                                         |
+| the context passed to `Start` is done | the context error, or `nil` with `StopOnDone` |
+| a Node fails                          | the Node error                                |
 
 By default, `Stop` terminates all communications right away. With `StopGracetime`, seed-nodes are told to stop first
 through their context, and data already in the Network is processed. If that takes longer than the grace period,
 communications are terminated. A Network with cycles usually takes the whole grace period, as data keeps going around.
+
+With `StopOnDone`, the context passed to `Start` does the same as `Stop` when it is done, including the grace period.
 
 If `Stop` is called before the Network has ever been started, the next `Start` returns right away.
 
@@ -268,7 +297,7 @@ a lower one, `glow.LevelData`, so it doesn't get into the logs by accident. `Ver
 
 ### Metrics and Tracing
 
-`Middleware` wraps the function of every Node:
+Pipelines have [their own metrics](#metrics). For anything else, `Middleware` wraps the function of every Node:
 
 ```go
 net := glow.New(glow.Middleware(func(node string, next glow.NodeFunc) glow.NodeFunc {

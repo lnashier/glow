@@ -14,6 +14,8 @@ To check that all the examples run and stop cleanly:
 
 [Enrich Orders From An Unreliable API](enrich)
 
+[Service That Ingests Events From A Queue](ingest)
+
 ## Deprecated
 
 These examples use package `flow`, see [how to migrate](../docs/migrating-from-flow.md).

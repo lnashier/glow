@@ -6,6 +6,8 @@
 
 - `pipe.Batch` groups data by count and time, and `pipe.BatchBy` does the same for each key.
 - `pipe.Rate` limits the calls of a step in a period of time.
+- `Pipeline.Stats` tells what each step has done: data received and emitted, retries, failures, and where its time went.
+- `StopOnDone` stops with the grace period when the context passed to `Start` or `Run` is done.
 - `StreamFunc`, a Node Function that is called once and reads data on its own.
 
 ### Fixed

@@ -19,6 +19,7 @@ type Network struct {
 	ingress             map[string]map[string]*Link // stores all ingress links for all nodes.
 	egress              map[string]map[string]*Link // stores all egress links for all nodes.
 	stopGracetime       time.Duration
+	stopOnDone          bool
 	ignoreIsolatedNodes bool
 	preventCycles       bool
 }
@@ -37,6 +38,19 @@ func IgnoreIsolatedNodes() NetworkOpt {
 func StopGracetime(t time.Duration) NetworkOpt {
 	return func(n *Network) {
 		n.stopGracetime = t
+	}
+}
+
+// StopOnDone makes the Network stop as with [Network.Stop], including the grace period, when the context passed to
+// [Network.Start] is done. Start returns nil in that case. Use it with a context that is done when the process is told
+// to exit, see [os/signal.NotifyContext].
+//
+// By default, communications are terminated right away, and Start returns the context error.
+//
+// Node functions still get the values of the context, but not its deadline.
+func StopOnDone() NetworkOpt {
+	return func(n *Network) {
+		n.stopOnDone = true
 	}
 }
 
@@ -65,20 +79,30 @@ func New(opt ...NetworkOpt) *Network {
 //
 // It returns
 //   - nil, if all the nodes are done or the Network is stopped with Stop.
-//   - the context error, if the provided context is done first.
+//   - the context error, if the provided context is done first, unless [StopOnDone] is set.
 //   - the Node error, if a Node fails.
 //
-// When the provided context is done, communications are terminated without a grace period.
+// When the provided context is done, communications are terminated without a grace period, unless [StopOnDone] is set.
 func (n *Network) Start(ctx context.Context) error {
 	n.session.mu.Lock()
 	n.log.Debug("network is starting")
 	defer n.session.mu.Unlock()
 	defer n.log.Debug("network is down")
 
-	r := n.session.begin(ctx)
+	runCtx := ctx
+	if n.stopOnDone {
+		runCtx = context.WithoutCancel(ctx)
+	}
+	r := n.session.begin(runCtx)
 	if r == nil {
 		n.log.Debug("network was stopped before start")
 		return nil
+	}
+	if n.stopOnDone {
+		defer context.AfterFunc(ctx, func() {
+			n.log.Debug("network is stopping", "grace", n.stopGracetime, "reason", context.Cause(ctx))
+			n.session.stopRun(r, n.stopGracetime)
+		})()
 	}
 
 	err := n.up(r)
@@ -92,7 +116,7 @@ func (n *Network) Start(ctx context.Context) error {
 	case err != nil:
 		return err
 	case !stopped:
-		return ctx.Err()
+		return runCtx.Err()
 	}
 	return nil
 }

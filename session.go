@@ -74,9 +74,25 @@ func (s *session) stop(grace time.Duration) *run {
 		}
 		return nil
 	}
+	r.stop(grace)
+	return r
+}
+
+// stopRun is like stop, but it has no effect if the run has already ended.
+func (s *session) stopRun(r *run, grace time.Duration) {
+	s.state.Lock()
+	defer s.state.Unlock()
+
+	if s.run == r {
+		r.stop(grace)
+	}
+}
+
+// stop must be called with the state of the session locked.
+func (r *run) stop(grace time.Duration) {
 	if r.stopped || r.ctx.Err() != nil {
 		// already ending
-		return r
+		return
 	}
 
 	r.stopped = true
@@ -89,7 +105,6 @@ func (s *session) stop(grace time.Duration) *run {
 	} else {
 		r.cancel()
 	}
-	return r
 }
 
 func (s *session) duration() time.Duration {

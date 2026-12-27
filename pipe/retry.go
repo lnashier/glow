@@ -77,10 +77,13 @@ func (e *permanentError) Unwrap() error {
 
 // attempt calls the function until it succeeds or there are no more retries, and returns the number of calls.
 // It returns false if the run has ended before that.
-func (s *step) attempt(ctx context.Context, f func() error) (int, bool, error) {
+func (s *step) attempt(ctx context.Context, m *meter, f func() error) (int, bool, error) {
 	for n := 1; ; n++ {
-		if !s.allow(ctx) {
+		if !s.allow(ctx, m) {
 			return n - 1, false, nil
+		}
+		if n > 1 {
+			m.retried()
 		}
 		err := f()
 		if err == nil || n > s.retries || errors.Is(err, glow.ErrNodeGoingAway) {
@@ -93,7 +96,7 @@ func (s *step) attempt(ctx context.Context, f func() error) (int, bool, error) {
 		if s.delay != nil {
 			delay = s.delay(n)
 		}
-		if !sleep(ctx, delay) {
+		if !m.sleep(ctx, delay) {
 			return n, false, err
 		}
 	}
@@ -114,10 +117,20 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	}
 }
 
+// sleep is measured as waiting.
+func (m *meter) sleep(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return sleep(ctx, d)
+	}
+	m.set(waiting)
+	defer m.set(busy)
+	return sleep(ctx, d)
+}
+
 // process calls the function of a step that is used with Map or TryMap, and returns the data it has emitted.
-func process[In, Out any](ctx context.Context, s *step, in In, f func(context.Context, In, Emit[Out]) error) ([]Out, int, bool, error) {
+func process[In, Out any](ctx context.Context, s *step, m *meter, in In, f func(context.Context, In, Emit[Out]) error) ([]Out, int, bool, error) {
 	var out []Out
-	attempts, done, err := s.attempt(ctx, func() error {
+	attempts, done, err := s.attempt(ctx, m, func() error {
 		out = nil
 		return f(ctx, in, func(data Out) bool {
 			out = append(out, data)

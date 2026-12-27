@@ -67,12 +67,12 @@ func run() (err error) {
 
 	// Set the level to debug to see steps starting and stopping
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	stats := newMetrics()
 
 	p := pipe.New(
+		// Orders in progress are finished when the process is told to stop
+		glow.StopOnDone(),
 		glow.StopGracetime(10*time.Second),
 		glow.Logger(logger),
-		glow.Middleware(stats.middleware),
 	)
 
 	lines := pipe.Read(p, readLines("orders.csv"), pipe.Key("read"))
@@ -100,16 +100,17 @@ func run() (err error) {
 		return err
 	}
 
-	// Orders in progress are finished when the process is told to stop
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
-	defer context.AfterFunc(ctx, func() { _ = p.Stop() })()
 
-	if err = p.Run(context.Background()); err != nil {
+	if err = p.Run(ctx); err != nil {
 		return err
 	}
 	logger.Info("orders processed", "enriched", done.Value(), "rejected", failed.Value(), "took", p.Uptime())
-	stats.log(logger)
+	for _, s := range p.Stats() {
+		logger.Info("step", "key", s.Step, "in", s.In, "out", s.Out, "retries", s.Retries, "failed", s.Failed,
+			"busy", s.Busy.Round(time.Microsecond), "waiting", s.Waiting.Round(time.Microsecond))
+	}
 	return p.Draw("bin/network-tally.gv")
 }
 

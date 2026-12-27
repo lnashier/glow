@@ -23,12 +23,14 @@ type Stream[T any] struct {
 // With [Replicas], the function is called once for each replica, and data of all the replicas is sent.
 func Read[T any](p *Pipeline, f func(ctx context.Context, emit Emit[T]) error, opt ...StepOpt) Stream[T] {
 	return Stream[T]{p, p.append("read", &step{
-		add: func(key string, opt ...glow.NodeOpt) error {
+		add: func(key string, m *meter, opt ...glow.NodeOpt) error {
 			if f == nil {
 				return glow.ErrNodeFunctionMissing
 			}
 			_, err := typed.AddSource(p.net, key, func(ctx context.Context, emit Emit[T]) error {
-				return wrap(key, f(ctx, emit))
+				m.set(busy)
+				defer m.set(idle)
+				return wrap(key, f(ctx, metered(m, emit)))
 			}, opt...)
 			return err
 		},
@@ -48,11 +50,11 @@ func Merge[T any](first Stream[T], more ...Stream[T]) Stream[T] {
 		upstream = append(upstream, s.step)
 	}
 	return Stream[T]{p, p.append("merge", &step{
-		add: func(key string, opt ...glow.NodeOpt) error {
+		add: func(key string, m *meter, opt ...glow.NodeOpt) error {
 			if err != nil {
 				return err
 			}
-			return addNode(p, key, func(_ context.Context, in T, emit Emit[T]) error {
+			return addNode(p, key, m, func(_ context.Context, in T, emit Emit[T]) error {
 				emit(in)
 				return nil
 			}, opt)
@@ -64,20 +66,20 @@ func Merge[T any](first Stream[T], more ...Stream[T]) Stream[T] {
 // An error ends the run, see [TryMap] and [Retry].
 func (s Stream[T]) Map[Out any](f func(ctx context.Context, in T, emit Emit[Out]) error, opt ...StepOpt) Stream[Out] {
 	st := &step{callable: true}
-	st.add = func(key string, opt ...glow.NodeOpt) error {
+	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
 		if f == nil {
 			return glow.ErrNodeFunctionMissing
 		}
 		if st.retries == 0 {
-			return addNode(s.p, key, func(ctx context.Context, in T, emit Emit[Out]) error {
-				if !st.allow(ctx) {
+			return addNode(s.p, key, m, func(ctx context.Context, in T, emit Emit[Out]) error {
+				if !st.allow(ctx, m) {
 					return nil
 				}
 				return f(ctx, in, emit)
 			}, opt)
 		}
-		return addNode(s.p, key, func(ctx context.Context, in T, emit Emit[Out]) error {
-			out, attempts, done, err := process(ctx, st, in, f)
+		return addNode(s.p, key, m, func(ctx context.Context, in T, emit Emit[Out]) error {
+			out, attempts, done, err := process(ctx, st, m, in, f)
 			if !done {
 				return nil
 			}
@@ -100,21 +102,22 @@ func (s Stream[T]) Map[Out any](f func(ctx context.Context, in T, emit Emit[Out]
 // It is not a method, as Go doesn't allow a method of Stream[T] to return Stream[Failed[T]].
 func TryMap[T, Out any](s Stream[T], f func(ctx context.Context, in T, emit Emit[Out]) error, opt ...StepOpt) (Stream[Out], Stream[Failed[T]]) {
 	st := &step{callable: true}
-	st.add = func(key string, opt ...glow.NodeOpt) error {
+	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
 		if f == nil {
 			return glow.ErrNodeFunctionMissing
 		}
-		return addNode(s.p, key, func(ctx context.Context, in T, emit Emit[outcome[T, Out]]) error {
-			out, attempts, done, err := process(ctx, st, in, f)
+		return addTryNode(s.p, key, m, func(ctx context.Context, in T, emit Emit[outcome[T, Out]]) error {
+			out, attempts, done, err := process(ctx, st, m, in, f)
 			switch {
 			case errors.Is(err, glow.ErrNodeGoingAway):
 				return err
 			case !done || err != nil && ctx.Err() != nil:
 				return nil
 			case err != nil:
-				emit(outcome[T, Out]{failed: &Failed[T]{Item: in, Err: err, Attempts: attempts}})
+				m.gaveUp()
+				m.emit(0, func() { emit(outcome[T, Out]{failed: &Failed[T]{Item: in, Err: err, Attempts: attempts}}) })
 			case len(out) > 0:
-				emit(outcome[T, Out]{data: out})
+				m.emit(len(out), func() { emit(outcome[T, Out]{data: out}) })
 			}
 			return nil
 		}, opt)
@@ -122,14 +125,14 @@ func TryMap[T, Out any](s Stream[T], f func(ctx context.Context, in T, emit Emit
 	p := s.p
 	p.append("map", st, opt, s.step)
 
-	ok := p.appendPart("ok", &step{add: func(key string, opt ...glow.NodeOpt) error {
-		return addNode(p, key, func(_ context.Context, in outcome[T, Out], emit Emit[Out]) error {
+	ok := p.appendPart("ok", &step{add: func(key string, m *meter, opt ...glow.NodeOpt) error {
+		return addNode(p, key, m, func(_ context.Context, in outcome[T, Out], emit Emit[Out]) error {
 			emitAll(in.data, emit)
 			return nil
 		}, opt)
 	}}, st)
-	failed := p.appendPart("failed", &step{add: func(key string, opt ...glow.NodeOpt) error {
-		return addNode(p, key, func(_ context.Context, in outcome[T, Out], emit Emit[Failed[T]]) error {
+	failed := p.appendPart("failed", &step{add: func(key string, m *meter, opt ...glow.NodeOpt) error {
+		return addNode(p, key, m, func(_ context.Context, in outcome[T, Out], emit Emit[Failed[T]]) error {
 			if in.failed != nil {
 				emit(*in.failed)
 			}
@@ -154,11 +157,11 @@ func emitAll[T any](data []T, emit Emit[T]) {
 // Filter adds a step that keeps only the data points for which the function returns true.
 func (s Stream[T]) Filter(f func(in T) bool, opt ...StepOpt) Stream[T] {
 	return Stream[T]{s.p, s.p.append("filter", &step{
-		add: func(key string, opt ...glow.NodeOpt) error {
+		add: func(key string, m *meter, opt ...glow.NodeOpt) error {
 			if f == nil {
 				return glow.ErrNodeFunctionMissing
 			}
-			return addNode(s.p, key, func(_ context.Context, in T, emit Emit[T]) error {
+			return addNode(s.p, key, m, func(_ context.Context, in T, emit Emit[T]) error {
 				if f(in) {
 					emit(in)
 				}
@@ -171,11 +174,11 @@ func (s Stream[T]) Filter(f func(in T) bool, opt ...StepOpt) Stream[T] {
 // Peek adds a step that observes the data without changing it, for example for logging.
 func (s Stream[T]) Peek(f func(in T), opt ...StepOpt) Stream[T] {
 	return Stream[T]{s.p, s.p.append("peek", &step{
-		add: func(key string, opt ...glow.NodeOpt) error {
+		add: func(key string, m *meter, opt ...glow.NodeOpt) error {
 			if f == nil {
 				return glow.ErrNodeFunctionMissing
 			}
-			return addNode(s.p, key, func(_ context.Context, in T, emit Emit[T]) error {
+			return addNode(s.p, key, m, func(_ context.Context, in T, emit Emit[T]) error {
 				f(in)
 				emit(in)
 				return nil
@@ -188,12 +191,12 @@ func (s Stream[T]) Peek(f func(in T), opt ...StepOpt) Stream[T] {
 // An error ends the run, see [TryCapture] and [Retry].
 func (s Stream[T]) Capture(f func(ctx context.Context, in T) error, opt ...StepOpt) {
 	st := &step{callable: true, terminal: true}
-	st.add = func(key string, opt ...glow.NodeOpt) error {
+	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
 		if f == nil {
 			return glow.ErrNodeFunctionMissing
 		}
-		return addSink(s.p, key, func(ctx context.Context, in T) error {
-			attempts, done, err := st.attempt(ctx, func() error {
+		return addSink(s.p, key, m, func(ctx context.Context, in T) error {
+			attempts, done, err := st.attempt(ctx, m, func() error {
 				return f(ctx, in)
 			})
 			if !done {
@@ -211,19 +214,20 @@ func (s Stream[T]) Capture(f func(ctx context.Context, in T) error, opt ...StepO
 // Data points that are not done when the run is ended are not returned.
 func TryCapture[T any](s Stream[T], f func(ctx context.Context, in T) error, opt ...StepOpt) Stream[Failed[T]] {
 	st := &step{callable: true}
-	st.add = func(key string, opt ...glow.NodeOpt) error {
+	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
 		if f == nil {
 			return glow.ErrNodeFunctionMissing
 		}
-		return addNode(s.p, key, func(ctx context.Context, in T, emit Emit[Failed[T]]) error {
-			attempts, done, err := st.attempt(ctx, func() error {
+		return addTryNode(s.p, key, m, func(ctx context.Context, in T, emit Emit[Failed[T]]) error {
+			attempts, done, err := st.attempt(ctx, m, func() error {
 				return f(ctx, in)
 			})
 			switch {
 			case errors.Is(err, glow.ErrNodeGoingAway):
 				return err
 			case done && err != nil && ctx.Err() == nil:
-				emit(Failed[T]{Item: in, Err: err, Attempts: attempts})
+				m.gaveUp()
+				m.emit(0, func() { emit(Failed[T]{Item: in, Err: err, Attempts: attempts}) })
 			}
 			return nil
 		}, opt)
@@ -238,8 +242,8 @@ func (s Stream[T]) Collect(opt ...StepOpt) *Result[[]T] {
 	r := &Result[[]T]{}
 	s.p.append("collect", &step{
 		terminal: true,
-		add: func(key string, opt ...glow.NodeOpt) error {
-			return addSink(s.p, key, func(_ context.Context, in T) error {
+		add: func(key string, m *meter, opt ...glow.NodeOpt) error {
+			return addSink(s.p, key, m, func(_ context.Context, in T) error {
 				mu.Lock()
 				defer mu.Unlock()
 				data = append(data, in)
@@ -265,8 +269,8 @@ func (s Stream[T]) Count(opt ...StepOpt) *Result[int] {
 	r := &Result[int]{}
 	s.p.append("count", &step{
 		terminal: true,
-		add: func(key string, opt ...glow.NodeOpt) error {
-			return addSink(s.p, key, func(context.Context, T) error {
+		add: func(key string, m *meter, opt ...glow.NodeOpt) error {
+			return addSink(s.p, key, m, func(context.Context, T) error {
 				count.Add(1)
 				return nil
 			}, opt)
@@ -298,20 +302,28 @@ func (r *Result[T]) Value() T {
 	return zero
 }
 
-func addNode[In, Out any](p *Pipeline, key string, f func(context.Context, In, Emit[Out]) error, opt []glow.NodeOpt) error {
+func addNode[In, Out any](p *Pipeline, key string, m *meter, f func(context.Context, In, Emit[Out]) error, opt []glow.NodeOpt) error {
+	return addTryNode(p, key, m, func(ctx context.Context, in In, emit Emit[Out]) error {
+		return f(ctx, in, metered(m, emit))
+	}, opt)
+}
+
+// addTryNode is like addNode, but the function has to measure emits on its own,
+// as it also emits data points that have failed.
+func addTryNode[In, Out any](p *Pipeline, key string, m *meter, f func(context.Context, In, Emit[Out]) error, opt []glow.NodeOpt) error {
 	turn := make(turn, 1)
 	_, err := typed.AddNode(p.net, key, func(ctx context.Context, in In, emit Emit[Out]) error {
-		return turn.take(ctx, key, func() error {
+		return turn.take(ctx, key, m, func() error {
 			return f(ctx, in, emit)
 		})
 	}, opt...)
 	return err
 }
 
-func addSink[In any](p *Pipeline, key string, f func(context.Context, In) error, opt []glow.NodeOpt) error {
+func addSink[In any](p *Pipeline, key string, m *meter, f func(context.Context, In) error, opt []glow.NodeOpt) error {
 	turn := make(turn, 1)
 	_, err := typed.AddSink(p.net, key, func(ctx context.Context, in In) error {
-		return turn.take(ctx, key, func() error {
+		return turn.take(ctx, key, m, func() error {
 			return f(ctx, in)
 		})
 	}, opt...)
@@ -324,7 +336,7 @@ func addSink[In any](p *Pipeline, key string, f func(context.Context, In) error,
 type turn chan struct{}
 
 // take waits for the turn and calls the function. Steps never form a loop, so the turn always comes.
-func (t turn) take(ctx context.Context, key string, f func() error) error {
+func (t turn) take(ctx context.Context, key string, m *meter, f func() error) error {
 	select {
 	case t <- struct{}{}:
 	case <-ctx.Done():
@@ -336,7 +348,13 @@ func (t turn) take(ctx context.Context, key string, f func() error) error {
 		// The run has ended while waiting
 		return nil
 	}
-	return wrap(key, f())
+	m.received()
+	defer m.set(idle)
+	err := f()
+	if err != nil && !errors.Is(err, glow.ErrNodeGoingAway) && ctx.Err() == nil {
+		m.gaveUp()
+	}
+	return wrap(key, err)
 }
 
 // wrap adds the key of the failed Node to the error.

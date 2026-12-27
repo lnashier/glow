@@ -63,8 +63,8 @@ func BatchBy[T any, K comparable](s Stream[T], key func(in T) K, size int, wait 
 	return Stream[KeyBatch[K, T]]{s.p, s.p.append("batch", st, opt, s.step)}
 }
 
-func addBatches[T any, K comparable](p *Pipeline, s *step, size int, wait time.Duration, key func(T) K, send func(KeyBatch[K, T], func(any))) func(string, ...glow.NodeOpt) error {
-	return func(nodeKey string, opt ...glow.NodeOpt) error {
+func addBatches[T any, K comparable](p *Pipeline, s *step, size int, wait time.Duration, key func(T) K, send func(KeyBatch[K, T], func(any))) func(string, *meter, ...glow.NodeOpt) error {
+	return func(nodeKey string, m *meter, opt ...glow.NodeOpt) error {
 		switch {
 		case key == nil:
 			return glow.ErrNodeFunctionMissing
@@ -78,7 +78,10 @@ func addBatches[T any, K comparable](p *Pipeline, s *step, size int, wait time.D
 				size: size,
 				wait: wait,
 				open: make(map[K]*list.Element),
-				emit: func(b KeyBatch[K, T]) { send(b, emit) },
+				emit: func(b KeyBatch[K, T]) {
+					m.emit(1, func() { send(b, emit) })
+				},
+				meter: m,
 			}
 			if s.keyed {
 				b.maxOpen = s.maxOpen
@@ -97,6 +100,7 @@ type batcher[K comparable, T any] struct {
 	wait    time.Duration
 	maxOpen int // no limit if zero
 	emit    func(KeyBatch[K, T])
+	meter   *meter
 
 	open  map[K]*list.Element // batches being filled
 	order list.List           // the same batches, the oldest one first
@@ -132,16 +136,21 @@ func (b *batcher[K, T]) run(ctx context.Context, in <-chan any, key func(T) K) {
 			timeout = timer.C
 		}
 
+		b.meter.set(idle)
 		select {
 		case <-timeout:
+			b.meter.set(busy)
 			b.send(timerOf)
 		case d, ok := <-in:
 			if !ok {
+				b.meter.set(busy)
+				defer b.meter.set(idle)
 				for b.order.Len() > 0 && ctx.Err() == nil {
 					b.send(b.order.Front())
 				}
 				return
 			}
+			b.meter.received()
 			// The type is right, unless it is nil of an interface type, and that is the zero value
 			t, _ := d.(T)
 			b.add(key(t), t)

@@ -420,3 +420,71 @@ func TestStopGracetimeNodeError(t *testing.T) {
 		t.Errorf("Start: %v, want %v", err, errNode)
 	}
 }
+
+func TestStopOnDone(t *testing.T) {
+	newNet := func(in, out *atomic.Int64, opt ...glow.NetworkOpt) *glow.Network {
+		net := glow.New(append(opt, glow.StopOnDone())...)
+		addNode(t, net, "seed", endless(in))
+		addNode(t, net, "mid", glow.BasicFunc(func(ctx context.Context, data any) (any, error) {
+			return data, nil
+		}))
+		addNode(t, net, "last", counter(out))
+		if err := net.AddLink("seed", "mid", glow.Size(50)); err != nil {
+			t.Fatal(err)
+		}
+		addLink(t, net, "mid", "last")
+		return net
+	}
+
+	t.Run("finishes data", func(t *testing.T) {
+		var in, out atomic.Int64
+		net := newNet(&in, &out, glow.StopGracetime(5*time.Second))
+		for range 2 {
+			in.Store(0)
+			out.Store(0)
+			ctx, cancel := context.WithCancel(context.Background())
+			done := run(ctx, net)
+			waitData(t, &out)
+			cancel()
+			if err := wait(t, done); err != nil {
+				t.Errorf("Start: %v, want nil", err)
+			}
+			if in.Load() != out.Load() {
+				t.Errorf("emitted %d, received %d", in.Load(), out.Load())
+			}
+		}
+	})
+	t.Run("without grace period", func(t *testing.T) {
+		var in, out atomic.Int64
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+		if err := wait(t, run(ctx, newNet(&in, &out))); err != nil {
+			t.Errorf("Start: %v, want nil", err)
+		}
+	})
+	// Unlike Stop, it can't come too early or too late when the network is started again and again
+	t.Run("done before start", func(t *testing.T) {
+		var in, out atomic.Int64
+		net := newNet(&in, &out, glow.StopGracetime(5*time.Second))
+		ctx, cancel := context.WithCancel(context.Background())
+		done := run(ctx, net)
+		waitData(t, &out)
+		cancel()
+		if err := wait(t, done); err != nil {
+			t.Error(err)
+		}
+		if err := wait(t, run(ctx, net)); err != nil {
+			t.Errorf("Start: %v, want nil", err)
+		}
+	})
+	t.Run("node error", func(t *testing.T) {
+		errNode := errors.New("node failed")
+		net := glow.New(glow.StopOnDone(), glow.StopGracetime(5*time.Second))
+		addNode(t, net, "seed", emitN(1))
+		addNode(t, net, "last", glow.BasicFunc(func(context.Context, any) (any, error) { return nil, errNode }))
+		addLink(t, net, "seed", "last")
+		if err := wait(t, run(context.Background(), net)); !errors.Is(err, errNode) {
+			t.Errorf("Start: %v, want %v", err, errNode)
+		}
+	})
+}

@@ -1,0 +1,32 @@
+### Ingest Events
+
+A service that reads usage events from a queue, adds the price for each account, and stores them in a database. It shows
+how to use [pipe](../../pipe) in a program that runs all the time:
+
+- **Nothing is lost.** An event is deleted from the queue only after it is stored. The queue delivers it again otherwise.
+- **Nothing is stored twice.** Events can be delivered more than once, so the database skips the ones it already has.
+- **Batches.** Events of the same account are stored together, up to 50 at a time, without waiting for longer than 200ms.
+- **Limits.** The account API is called at most 100 times in 100ms, retries included.
+- **Failures.** Calls are retried with a growing delay. If the queue is down, the pipeline is started again after a while.
+  Events that can never be processed are moved away with the reason.
+- **Shutdown.** `Ctrl+C` stops reading from the queue, and lets events in progress finish.
+- **Metrics.** What each step does is served in the format of Prometheus, see [metrics](../../docs/metrics.md).
+
+The queue, the API and the database are kept in memory, so there is nothing to install. They fail now and then, and the queue
+is down for a moment after one second. At the end, the example checks that every event is stored, rejected, or still in the
+queue.
+
+```shell
+go run . -addr localhost:8080
+```
+
+```shell
+curl localhost:8080/metrics
+```
+
+![](shapes/network.svg)
+
+```shell
+go run . -draw bin/network.gv
+dot -Tsvg -o shapes/network.svg bin/network.gv
+```

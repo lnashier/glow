@@ -48,7 +48,7 @@ type limiter struct {
 }
 
 // allow waits until the function can be called. It returns false if the run has ended before that.
-func (s *step) allow(ctx context.Context) bool {
+func (s *step) allow(ctx context.Context, m *meter) bool {
 	if len(s.limits) == 0 {
 		return true
 	}
@@ -58,7 +58,7 @@ func (s *step) allow(ctx context.Context) bool {
 			return ctx.Err() == nil
 		}
 		// Another replica could be faster, so it may take more than one wait
-		if !sleep(ctx, d) {
+		if !m.sleep(ctx, d) {
 			return false
 		}
 	}

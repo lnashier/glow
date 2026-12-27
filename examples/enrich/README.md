@@ -8,7 +8,7 @@ Reads orders from a file, adds customer details from an API, and writes them to 
 - Lines that can't be parsed, unknown customers and orders that failed too many times go to a separate file with the reason.
 - Orders are written in batches of 10, without waiting for longer than 100ms.
 - `Ctrl+C` lets orders in progress finish.
-- Calls and the time spent in every step are measured with a middleware.
+- Data, retries and the time spent in every step are logged at the end, see [metrics](../../docs/metrics.md).
 
 The API is a local server, started by the example.
 
