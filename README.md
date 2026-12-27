@@ -77,6 +77,8 @@ Errors wrapped with `pipe.Permanent` are not retried. See [error handling](docs/
 
 Use the Network directly for anything that is not a pipeline, such as cycles.
 
+Package `flow` is deprecated, see [how to migrate](docs/migrating-from-flow.md).
+
 ## Typed Nodes
 
 Package [typed](typed) adds type-safe Nodes. Node Functions receive and emit their own types, and connecting Nodes of

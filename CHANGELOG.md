@@ -57,4 +57,6 @@ Session ends, and adds type-safe Nodes and pipelines.
 
 ### Deprecated
 
+- Packages `flow` and `flow/plug`. Use `pipe` for pipelines, and `typed` for networks with cycles. They will be removed
+  in v1.0, see [the guide](docs/migrating-from-flow.md).
 - `ErrNetworkNeedPurging` is not returned anymore.

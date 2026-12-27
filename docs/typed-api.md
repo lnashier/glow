@@ -145,7 +145,8 @@ goroutines more than once per Node. Typed channels inside the Network would help
 - [x] `typed`: Nodes and `Connect`, with tests and an [example](../examples/typedwordcount).
 - [x] `pipe`: `Read`, `Map`, `Filter`, `Peek`, `Merge`, `Collect`, `Count`, `Capture`, with tests and an
   [example](../examples/pipewordcount).
-- [x] Make the typed API the first thing in the README. Keep `flow` for existing users.
+- [x] Make the typed API the first thing in the README. Package `flow` is
+  deprecated, see [the guide](migrating-from-flow.md).
 
 ## Decisions
 
