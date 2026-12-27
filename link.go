@@ -77,6 +77,16 @@ func Size(k int) LinkOpt {
 	}
 }
 
+// From returns the key of the Node that sends data over the Link.
+func (l *Link) From() string {
+	return l.x.Key()
+}
+
+// To returns the key of the Node that receives data over the Link.
+func (l *Link) To() string {
+	return l.y.Key()
+}
+
 // Tally returns the total count of data transmitted over the link thus far.
 func (l *Link) Tally() int {
 	return int(l.tally.Load())

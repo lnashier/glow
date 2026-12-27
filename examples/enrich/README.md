@@ -1,0 +1,27 @@
+### Enrich Orders
+
+Reads orders from a file, adds customer details from an API, and writes them to another file. It shows how to use
+[pipe](../../pipe) in a service:
+
+- The API is called for 8 orders at a time.
+- The API is unreliable and limits the number of requests, so calls are retried with a growing delay.
+- Lines that can't be parsed, unknown customers and orders that failed too many times go to a separate file with the reason.
+- `Ctrl+C` lets orders in progress finish.
+- Calls and the time spent in every step are measured with a middleware.
+
+The API is a local server, started by the example.
+
+![](shapes/network.svg)
+
+```shell
+go run .
+cat bin/enriched.jsonl
+cat bin/rejected.jsonl
+```
+
+```shell
+dot -Tsvg -o shapes/network.svg bin/network.gv
+dot -Tsvg -o shapes/network-tally.svg bin/network-tally.gv
+```
+
+![](shapes/network-tally.svg)

@@ -56,6 +56,25 @@ fmt.Println(total.Value(), long.Value())
 The function of a step is called for one data point at a time. A step with `Replicas(n)` processes up to `n` data points
 at the same time. Data is shared between the replicas, so there is no need to set Distributor Mode.
 
+### Errors
+
+By default, an error returned by a step ends the run. `Retry` calls the function again, and `TryMap` and `TryCapture`
+return the data that could not be processed as another Stream:
+
+```go
+enriched, failed := pipe.TryMap(orders, enrich,
+	pipe.Replicas(8),
+	pipe.Retry(5, pipe.Exponential(100*time.Millisecond, 10*time.Second)),
+)
+enriched.Capture(store)
+failed.Capture(func(ctx context.Context, f pipe.Failed[Order]) error {
+	return reject(ctx, f.Item, f.Err)
+})
+```
+
+Errors wrapped with `pipe.Permanent` are not retried. See [error handling](docs/error-handling.md) for details, and
+[an example](examples/enrich) with an unreliable API.
+
 Use the Network directly for anything that is not a pipeline, such as cycles.
 
 ## Typed Nodes
@@ -198,6 +217,32 @@ If `Stop` is called before the Network has ever been started, the next `Start` r
 
 A Node can leave the Session by returning `ErrNodeGoingAway`. Data still sent to it is dropped, or taken over by the
 other Nodes if the sender is in Distributor Mode. The Node is back in the next Session.
+
+## Observability
+
+These options work for `glow.New` and `pipe.New`.
+
+### Logs
+
+`Logger` sends logs to a `slog.Logger`. Nodes starting and stopping are logged with the debug level. Data is logged with
+a lower one, `glow.LevelData`, so it doesn't get into the logs by accident. `Verbose` prints everything to stdout.
+
+### Metrics and Tracing
+
+`Middleware` wraps the function of every Node:
+
+```go
+net := glow.New(glow.Middleware(func(node string, next glow.NodeFunc) glow.NodeFunc {
+	return func(ctx context.Context, data any, emit func(any)) error {
+		begin := time.Now()
+		err := next(ctx, data, emit)
+		record(node, time.Since(begin), err)
+		return err
+	}
+}))
+```
+
+`Link.Tally` tells how much data has passed over a Link, and can be read while the Network is running.
 
 ## Integrity Checks
 

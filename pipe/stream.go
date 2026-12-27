@@ -2,6 +2,7 @@ package pipe
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -60,15 +61,89 @@ func Merge[T any](first Stream[T], more ...Stream[T]) Stream[T] {
 }
 
 // Map adds a step that emits zero or more data points, of any type, for every data point it receives.
+// An error ends the run, see [TryMap] and [Retry].
 func (s Stream[T]) Map[Out any](f func(ctx context.Context, in T, emit Emit[Out]) error, opt ...StepOpt) Stream[Out] {
-	return Stream[Out]{s.p, s.p.append("map", &step{
-		add: func(key string, opt ...glow.NodeOpt) error {
-			if f == nil {
-				return glow.ErrNodeFunctionMissing
-			}
+	st := &step{canRetry: true}
+	st.add = func(key string, opt ...glow.NodeOpt) error {
+		if f == nil {
+			return glow.ErrNodeFunctionMissing
+		}
+		if st.retries == 0 {
 			return addNode(s.p, key, f, opt)
-		},
-	}, opt, s.step)}
+		}
+		return addNode(s.p, key, func(ctx context.Context, in T, emit Emit[Out]) error {
+			out, attempts, done, err := process(ctx, st, in, f)
+			if !done {
+				return nil
+			}
+			if err != nil {
+				return afterAttempts(attempts, err)
+			}
+			emitAll(out, emit)
+			return nil
+		}, opt)
+	}
+	return Stream[Out]{s.p, s.p.append("map", st, opt, s.step)}
+}
+
+// TryMap is like [Stream.Map], but an error doesn't end the run. It returns two streams: data emitted by the function,
+// and data points for which the function returned an error, after all the retries. Both have to be used.
+//
+// Data emitted for a failed data point is dropped, so data is sent only after the function returns.
+// Data points that are not done when the run is ended are in neither of the streams.
+//
+// It is not a method, as Go doesn't allow a method of Stream[T] to return Stream[Failed[T]].
+func TryMap[T, Out any](s Stream[T], f func(ctx context.Context, in T, emit Emit[Out]) error, opt ...StepOpt) (Stream[Out], Stream[Failed[T]]) {
+	st := &step{canRetry: true}
+	st.add = func(key string, opt ...glow.NodeOpt) error {
+		if f == nil {
+			return glow.ErrNodeFunctionMissing
+		}
+		return addNode(s.p, key, func(ctx context.Context, in T, emit Emit[outcome[T, Out]]) error {
+			out, attempts, done, err := process(ctx, st, in, f)
+			switch {
+			case errors.Is(err, glow.ErrNodeGoingAway):
+				return err
+			case !done || err != nil && ctx.Err() != nil:
+				return nil
+			case err != nil:
+				emit(outcome[T, Out]{failed: &Failed[T]{Item: in, Err: err, Attempts: attempts}})
+			case len(out) > 0:
+				emit(outcome[T, Out]{data: out})
+			}
+			return nil
+		}, opt)
+	}
+	p := s.p
+	p.append("map", st, opt, s.step)
+
+	ok := p.appendPart("ok", &step{add: func(key string, opt ...glow.NodeOpt) error {
+		return addNode(p, key, func(_ context.Context, in outcome[T, Out], emit Emit[Out]) error {
+			emitAll(in.data, emit)
+			return nil
+		}, opt)
+	}}, st)
+	failed := p.appendPart("failed", &step{add: func(key string, opt ...glow.NodeOpt) error {
+		return addNode(p, key, func(_ context.Context, in outcome[T, Out], emit Emit[Failed[T]]) error {
+			if in.failed != nil {
+				emit(*in.failed)
+			}
+			return nil
+		}, opt)
+	}}, st)
+	return Stream[Out]{p, ok}, Stream[Failed[T]]{p, failed}
+}
+
+// outcome of TryMap for one data point.
+type outcome[In, Out any] struct {
+	data   []Out
+	failed *Failed[In]
+}
+
+func emitAll[T any](data []T, emit Emit[T]) {
+	for _, d := range data {
+		emit(d)
+	}
 }
 
 // Filter adds a step that keeps only the data points for which the function returns true.
@@ -105,16 +180,50 @@ func (s Stream[T]) Peek(f func(in T), opt ...StepOpt) Stream[T] {
 }
 
 // Capture adds a step that consumes the data, for example to store it. It ends the Stream.
+// An error ends the run, see [TryCapture] and [Retry].
 func (s Stream[T]) Capture(f func(ctx context.Context, in T) error, opt ...StepOpt) {
-	s.p.append("capture", &step{
-		terminal: true,
-		add: func(key string, opt ...glow.NodeOpt) error {
-			if f == nil {
-				return glow.ErrNodeFunctionMissing
+	st := &step{canRetry: true, terminal: true}
+	st.add = func(key string, opt ...glow.NodeOpt) error {
+		if f == nil {
+			return glow.ErrNodeFunctionMissing
+		}
+		return addSink(s.p, key, func(ctx context.Context, in T) error {
+			attempts, done, err := st.attempt(ctx, func() error {
+				return f(ctx, in)
+			})
+			if !done {
+				return nil
 			}
-			return addSink(s.p, key, f, opt)
-		},
-	}, opt, s.step)
+			return afterAttempts(attempts, err)
+		}, opt)
+	}
+	s.p.append("capture", st, opt, s.step)
+}
+
+// TryCapture is like [Stream.Capture], but an error doesn't end the run. It returns data points for which the function
+// returned an error, after all the retries.
+//
+// Data points that are not done when the run is ended are not returned.
+func TryCapture[T any](s Stream[T], f func(ctx context.Context, in T) error, opt ...StepOpt) Stream[Failed[T]] {
+	st := &step{canRetry: true}
+	st.add = func(key string, opt ...glow.NodeOpt) error {
+		if f == nil {
+			return glow.ErrNodeFunctionMissing
+		}
+		return addNode(s.p, key, func(ctx context.Context, in T, emit Emit[Failed[T]]) error {
+			attempts, done, err := st.attempt(ctx, func() error {
+				return f(ctx, in)
+			})
+			switch {
+			case errors.Is(err, glow.ErrNodeGoingAway):
+				return err
+			case done && err != nil && ctx.Err() == nil:
+				emit(Failed[T]{Item: in, Err: err, Attempts: attempts})
+			}
+			return nil
+		}, opt)
+	}
+	return Stream[Failed[T]]{s.p, s.p.append("capture", st, opt, s.step)}
 }
 
 // Collect adds a step that gathers all the data in the order it arrives. It ends the Stream.

@@ -14,6 +14,10 @@
 // A [Stream] can be used more than once, every step using it receives all the data. [Merge] joins streams.
 //
 // The function of a step is called for one data point at a time, unless the step has [Replicas].
+//
+// An error returned by a step ends the run. See [Retry] to try again, and [TryMap] to go on without the data
+// that can't be processed.
+//
 // Data stays in order as long as it doesn't go through a step with replicas or [Merge].
 package pipe
 
@@ -51,6 +55,7 @@ type Pipeline struct {
 
 	mu    sync.Mutex // guards the fields below
 	steps []*step
+	count int // number of steps added by the user
 	built bool
 	errs  []error
 }
@@ -62,6 +67,11 @@ type step struct {
 	upstream  []*step
 	consumers int  // number of steps using the data of this step
 	terminal  bool // set if the step doesn't send data
+
+	canRetry bool // set if the step supports retries
+	retry    bool // set if retries are requested
+	retries  int
+	delay    func(retry int) time.Duration
 
 	// add adds a Node for one replica
 	add func(key string, opt ...glow.NodeOpt) error
@@ -139,12 +149,19 @@ func (p *Pipeline) Draw(name string) error {
 	return help.Draw(p.net, name)
 }
 
+// Links returns the links between the nodes of the Pipeline, for example to report how much data has passed.
+// A step has a Node for each replica. There are no links until the Pipeline is run or drawn.
+func (p *Pipeline) Links() []*glow.Link {
+	return p.net.Links()
+}
+
 // append adds a step reading from the upstream steps.
 func (p *Pipeline) append(kind string, s *step, opt []StepOpt, upstream ...*step) *step {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	s.key = fmt.Sprintf("step%d-%s", len(p.steps)+1, kind)
+	p.count++
+	s.key = fmt.Sprintf("step%d-%s", p.count, kind)
 	s.replicas = 1
 	for _, o := range opt {
 		o(s)
@@ -152,6 +169,26 @@ func (p *Pipeline) append(kind string, s *step, opt []StepOpt, upstream ...*step
 	if s.replicas < 1 {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w", s.key, ErrBadReplicas))
 	}
+	if s.retry && !s.canRetry {
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: not supported by the step", s.key, ErrBadRetry))
+	}
+	if s.retries < 0 {
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: negative number", s.key, ErrBadRetry))
+	}
+	return p.connect(s, upstream)
+}
+
+// appendPart adds a step that is a part of another one.
+func (p *Pipeline) appendPart(name string, s *step, of *step) *step {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	s.key = of.key + "-" + name
+	s.replicas = 1
+	return p.connect(s, []*step{of})
+}
+
+func (p *Pipeline) connect(s *step, upstream []*step) *step {
 	if p.built {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w", s.key, ErrAlreadyBuilt))
 	}

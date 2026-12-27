@@ -3,8 +3,8 @@ package glow
 import (
 	"context"
 	"errors"
-	"fmt"
 	"golang.org/x/sync/errgroup"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -13,8 +13,8 @@ import (
 type Network struct {
 	mu                  *sync.RWMutex
 	session             *session
-	log                 func(format string, a ...any)
-	verbose             bool                        // set when log does something
+	log                 *slog.Logger
+	middleware          []func(string, NodeFunc) NodeFunc
 	nodes               map[string]*Node            // stores all nodes
 	ingress             map[string]map[string]*Link // stores all ingress links for all nodes.
 	egress              map[string]map[string]*Link // stores all egress links for all nodes.
@@ -24,16 +24,6 @@ type Network struct {
 }
 
 type NetworkOpt func(*Network)
-
-// Verbose enables Network to send logs to stdout.
-func Verbose() NetworkOpt {
-	return func(n *Network) {
-		n.verbose = true
-		n.log = func(format string, a ...any) {
-			fmt.Println(fmt.Sprintf("[%s] %s", time.Now().Format("2006-01-02 15:04:05.000"), fmt.Sprintf(format, a...)))
-		}
-	}
-}
 
 // IgnoreIsolatedNodes allows the Network to run even when there are isolated nodes.
 func IgnoreIsolatedNodes() NetworkOpt {
@@ -62,7 +52,7 @@ func New(opt ...NetworkOpt) *Network {
 	net := &Network{
 		mu:      &sync.RWMutex{},
 		session: &session{},
-		log:     func(format string, a ...any) {},
+		log:     slog.New(slog.DiscardHandler),
 		nodes:   make(map[string]*Node),
 		ingress: make(map[string]map[string]*Link),
 		egress:  make(map[string]map[string]*Link),
@@ -81,13 +71,13 @@ func New(opt ...NetworkOpt) *Network {
 // When the provided context is done, communications are terminated without a grace period.
 func (n *Network) Start(ctx context.Context) error {
 	n.session.mu.Lock()
-	n.log("Network coming up")
+	n.log.Debug("network is starting")
 	defer n.session.mu.Unlock()
-	defer n.log("Network shut down")
+	defer n.log.Debug("network is down")
 
 	r := n.session.begin(ctx)
 	if r == nil {
-		n.log("Network was stopped before start")
+		n.log.Debug("network was stopped before start")
 		return nil
 	}
 
@@ -116,7 +106,7 @@ func (n *Network) up(r *run) error {
 		return ErrEmptyNetwork
 	}
 
-	n.log("Nodes: %d", len(nodes))
+	n.log.Debug("network is up", "nodes", len(nodes))
 
 	wg, netCtx := errgroup.WithContext(r.ctx)
 
@@ -139,8 +129,7 @@ func (n *Network) up(r *run) error {
 // If the Network has never been started, the next Start returns right away.
 // Stopping the Network after it has shut down has no effect.
 func (n *Network) Stop() error {
-	n.log("Stopping network")
-	defer n.log("Network signaled to stop")
+	n.log.Debug("network is stopping", "grace", n.stopGracetime)
 
 	if r := n.session.stop(n.stopGracetime); r != nil {
 		<-r.ctx.Done()

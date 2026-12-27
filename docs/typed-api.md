@@ -141,7 +141,7 @@ goroutines more than once per Node. Typed channels inside the Network would help
 
 ## Plan
 
-- [x] Skip building log messages when `Verbose` is off.
+- [x] Skip building log messages when they are not logged.
 - [x] `typed`: Nodes and `Connect`, with tests and an [example](../examples/typedwordcount).
 - [x] `pipe`: `Read`, `Map`, `Filter`, `Peek`, `Merge`, `Collect`, `Count`, `Capture`, with tests and an
   [example](../examples/pipewordcount).

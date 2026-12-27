@@ -21,12 +21,16 @@ Session ends, and adds type-safe Nodes and pipelines.
 - **`flow`: `Count` and `Collect` don't report partial results** when the run fails or its context is done.
 - **`plug.StepReadFile` returns `io.ErrUnexpectedEOF`** in exact mode when the last read is short, instead of data filled
   with zeros. It returns `plug.ErrBadLen` when the length is less than one.
-- The wording of `Verbose` messages has changed.
+- `Verbose` prints messages in the text format of `log/slog`.
 
 ### Added
 
 - Package `typed`: Nodes with typed functions. Connecting Nodes of different types doesn't compile.
-- Package `pipe`: type-safe pipelines with chained steps, branches, merging and replicas.
+- Package `pipe`: type-safe pipelines with chained steps, branches, merging and replicas. Steps can retry with a
+  delay, and return the data that could not be processed as a separate Stream.
+- `Logger` option to send logs to a `slog.Logger`.
+- `Middleware` option to wrap the functions of all the Nodes, for metrics, tracing and logging.
+- `Link.From` and `Link.To`.
 - A removed Link can be added back without purging the Network.
 - `help.Draw` and `Draw` of `flow` create missing directories.
 - Tests, and a script to run all the examples. Both run on every push.
@@ -48,7 +52,7 @@ Session ends, and adds type-safe Nodes and pipelines.
 
 ### Improved
 
-- Log messages are not built unless `Verbose` is set. Passing data takes about a third less time, and 1 allocation
+- Log messages are not built unless they are logged. Passing data takes about a third less time, and 1 allocation
   instead of 34 in a Network of three Nodes.
 
 ### Deprecated

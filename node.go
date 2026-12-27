@@ -265,8 +265,6 @@ func (n *Network) Terminals() []string {
 // nodeUp runs the Node until its work is done or ctx is done.
 // If the Node is a seed-node, it is also told to stop when seedCtx is done.
 func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
-	n.log("Node(%s) coming up", node.Key())
-	defer n.log("Node(%s) shut down", node.Key())
 
 	removed := func(l *Link) bool {
 		return l.removed.Load()
@@ -281,8 +279,6 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 	ingress = slices.DeleteFunc(ingress, paused)
 	egress = slices.DeleteFunc(egress, paused)
 
-	n.log("Node(%s) ingress(%v) egress(%v)", node.Key(), ingress, egress)
-
 	if isolated {
 		if n.ignoreIsolatedNodes {
 			return nil
@@ -293,7 +289,7 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 	if len(ingress) == 0 && (!seed || len(egress) == 0) {
 		// Links are paused, so there is no data to receive or nowhere to send it.
 		// Downstream nodes should not wait for this Node.
-		n.log("Node(%s) is idle", node.Key())
+		n.log.Debug("node is idle", "node", node.Key())
 		n.closeEgress(node)
 		return nil
 	}
@@ -321,8 +317,8 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 
 	switch {
 	case len(ingress) == 0 && len(egress) > 0:
-		n.log("Seed Node(%s) is running", node.Key())
-		defer n.log("Seed Node(%s) going away", node.Key())
+		n.log.Debug("node is up", "node", node.Key(), "role", "seed", "ingress", len(ingress), "egress", len(egress))
+		defer n.log.Debug("node is down", "node", node.Key())
 		defer n.closeEgress(node)
 
 		// When the seed-node has EmitFunc set, the node function is called once.
@@ -339,16 +335,13 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 				for {
 					select {
 					case <-ctx.Done():
-						n.log("Seed(%s) net-ctx done", node.Key())
 						return nil
 					default:
 						nodeData, nodeErr := node.f(ctx, nil)
 						if nodeErr != nil {
 							if errors.Is(nodeErr, ErrSeedingDone) || errors.Is(nodeErr, ErrNodeGoingAway) {
-								n.log("Seed(%s) %v", node.Key(), nodeErr)
 								return nil
 							}
-							n.log("Seed(%s) Err: %v", node.Key(), nodeErr)
 							return nodeErr
 						}
 						if nodeData == nil && ctx.Err() != nil {
@@ -361,6 +354,7 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 			}
 		}
 
+		nf = n.wrap(node, nf)
 		nodeWg, nodeCtx := errgroup.WithContext(ctx)
 		nodeDataCh := make(chan any)
 
@@ -390,11 +384,9 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 			for {
 				select {
 				case <-nodeCtx.Done():
-					n.log("Seed(%s) node-ctx done while reading emitted data", node.Key())
 					return nil
 				case nodeData, ok := <-nodeDataCh:
 					if !ok {
-						n.log("Seed(%s) Data Channel Closed", node.Key())
 						return nil
 					}
 					if !n.send(ctx, node, egress, nodeData) {
@@ -406,15 +398,15 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 
 		if err := nodeWg.Wait(); err != nil {
 			if errors.Is(err, ErrSeedingDone) || errors.Is(err, ErrNodeGoingAway) {
-				n.log("Seed(%s) %v", node.Key(), err)
+				n.log.Debug("node is done", "node", node.Key(), "reason", err)
 				return nil
 			}
-			n.log("Seed(%s) Err: %v", node.Key(), err)
+			n.log.Debug("node failed", "node", node.Key(), "err", err)
 			return err
 		}
 	case len(ingress) > 0 && len(egress) > 0:
-		n.log("Transit Node(%s) is running", node.Key())
-		defer n.log("Transit Node(%s) going away", node.Key())
+		n.log.Debug("node is up", "node", node.Key(), "role", "transit", "ingress", len(ingress), "egress", len(egress))
+		defer n.log.Debug("node is down", "node", node.Key())
 		defer n.closeEgress(node)
 
 		// When transit-node has EmitFunc set, the node function is called for every incoming data point.
@@ -432,6 +424,7 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 			}
 		}
 
+		nf = n.wrap(node, nf)
 		nodeWg, nodeCtx := errgroup.WithContext(ctx)
 
 		for _, ingressLink := range ingress {
@@ -452,18 +445,14 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 							close(nodeDataCh)
 							return ErrNodeGoingAway
 						case <-inDataCtx.Done():
-							n.log("Node(%s/%s) in-node-ctx done for Node(%s)", node.Key(), ingressLink.y.Key(), ingressLink.x.Key())
 							return nil
 						case inData, ok := <-ingressLink.ch.data:
 							if !ok {
-								n.log("Node(%s/%s) To Node(%s) Link Closed", node.Key(), ingressLink.y.Key(), ingressLink.x.Key())
 								close(nodeDataCh)
 								return nil
 							}
 							ingressLink.tally.Add(1)
-							if n.verbose {
-								n.log("Node(%s/%s) Received Data(%v) From(%s)", node.Key(), ingressLink.y.Key(), inData, ingressLink.x.Key())
-							}
+							n.logData(ctx, "data received", ingressLink.x, node, inData)
 
 							nodeErr := nf(inDataCtx, inData, func(nodeData any) {
 								select {
@@ -483,11 +472,9 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 					for {
 						select {
 						case <-inDataCtx.Done():
-							n.log("Node(%s/%s) node-ctx done for Node(%s) while reading emitted data", node.Key(), ingressLink.y.Key(), ingressLink.x.Key())
 							return nil
 						case nodeData, ok := <-nodeDataCh:
 							if !ok {
-								n.log("Node(%s/%s) Data Channel Closed For Node(%s)", node.Key(), ingressLink.y.Key(), ingressLink.x.Key())
 								return nil
 							}
 
@@ -500,12 +487,12 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 
 				if err := inDataWg.Wait(); err != nil {
 					if errors.Is(err, ErrNodeGoingAway) {
-						n.log("Node(%s/%s) %v for Node(%s)", node.Key(), ingressLink.y.Key(), err, ingressLink.x.Key())
+						n.log.Debug("node is going away", "node", node.Key())
 						depart()
 						abandon(ingressLink)
 						return nil
 					}
-					n.log("Node(%s/%s) Err: %v for Node(%s)", node.Key(), ingressLink.y.Key(), err, ingressLink.x.Key())
+					n.log.Debug("node failed", "node", node.Key(), "from", ingressLink.x.Key(), "err", err)
 					return err
 				}
 
@@ -521,8 +508,8 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 		n.closeEgress(node)
 		abandonWg.Wait()
 	case len(ingress) > 0 && len(egress) == 0:
-		n.log("Terminal Node(%s) is running", node.Key())
-		defer n.log("Terminal Node(%s) going away", node.Key())
+		n.log.Debug("node is up", "node", node.Key(), "role", "terminal", "ingress", len(ingress), "egress", len(egress))
+		defer n.log.Debug("node is down", "node", node.Key())
 
 		// A terminal-node behaves same in either scenario, the node function is called for every incoming data point.
 		nf := node.ef
@@ -535,6 +522,7 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 			}
 		}
 
+		nf = n.wrap(node, nf)
 		nodeWg, nodeCtx := errgroup.WithContext(ctx)
 
 		for _, ingressLink := range ingress {
@@ -551,32 +539,26 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 						abandon(ingressLink)
 						return nil
 					case <-nodeCtx.Done():
-						n.log("Terminal(%s/%s) node-ctx done for Node(%s)", node.Key(), ingressLink.y.Key(), ingressLink.x.Key())
 						return nil
 					case inData, ok := <-ingressLink.ch.data:
 						if !ok {
-							n.log("Terminal(%s/%s) To Node(%s) Link Closed", node.Key(), ingressLink.y.Key(), ingressLink.x.Key())
 							return nil
 						}
 						ingressLink.tally.Add(1)
-						if n.verbose {
-							n.log("Terminal(%s/%s) Received Data(%v) From(%s)", node.Key(), ingressLink.y.Key(), inData, ingressLink.x.Key())
-						}
+						n.logData(ctx, "data received", ingressLink.x, node, inData)
 
 						nodeErr := nf(nodeCtx, inData, func(any) {})
 						if nodeErr != nil {
 							if errors.Is(nodeErr, ErrNodeGoingAway) {
-								n.log("Terminal(%s/%s) %v for Node(%s)", node.Key(), ingressLink.y.Key(), nodeErr, ingressLink.x.Key())
+								n.log.Debug("node is going away", "node", node.Key())
 								depart()
 								abandon(ingressLink)
 								return nil
 							}
-							n.log("Terminal(%s/%s) Err: %v for Node(%s)", node.Key(), ingressLink.y.Key(), nodeErr, ingressLink.x.Key())
+							n.log.Debug("node failed", "node", node.Key(), "from", ingressLink.x.Key(), "err", nodeErr)
 							return nodeErr
 						}
-						if n.verbose {
-							n.log("Terminal(%s/%s) Consumed Data(%v) for Node(%s)", node.Key(), ingressLink.y.Key(), inData, ingressLink.x.Key())
-						}
+						n.logData(ctx, "data consumed", ingressLink.x, node, inData)
 					}
 				}
 			})
@@ -592,30 +574,19 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 }
 
 // send distributes or broadcasts data to the downstream nodes. It returns false if ctx is done first.
-//
-// It is called for all the data in the Network, so log messages are built only if they are needed.
 func (n *Network) send(ctx context.Context, node *Node, egress []*Link, data any) bool {
 	if node.distributor {
-		// All links share the same channel, any one of them will do
+		// All links share the same channel, any one of them will do.
+		// The Node that gets the data is known only when it is received.
 		egress = egress[:1]
 	}
 	for _, link := range egress {
-		to := link.y.Key()
-		if node.distributor {
-			to = "any"
-		}
-		if n.verbose {
-			n.log("Node(%s) Sending Data(%v) To Node(%s)", node.Key(), data, to)
-		}
 		select {
 		case <-ctx.Done():
-			if n.verbose {
-				n.log("Node(%s) ctx done while sending Data(%v) To Node(%s)", node.Key(), data, to)
-			}
 			return false
 		case link.ch.data <- data:
-			if n.verbose {
-				n.log("Node(%s) Sent Data(%v) To Node(%s)", node.Key(), data, to)
+			if !node.distributor {
+				n.logData(ctx, "data sent", node, link.y, data)
 			}
 		}
 	}

@@ -1,0 +1,157 @@
+// Enrich reads orders from a file, adds customer details from an API, and writes the result to another file.
+// Orders that can't be processed are written to a separate file with the reason.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/lnashier/glow"
+	"github.com/lnashier/glow/pipe"
+)
+
+type Order struct {
+	ID       int     `json:"id"`
+	Customer string  `json:"customer"`
+	Amount   float64 `json:"amount"`
+}
+
+type EnrichedOrder struct {
+	Order
+	Name string `json:"name"`
+	Tier string `json:"tier"`
+}
+
+type Rejected struct {
+	Item     any    `json:"item"`
+	Reason   string `json:"reason"`
+	Attempts int    `json:"attempts"`
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Println("err:", err)
+		os.Exit(1)
+	}
+}
+
+func run() (err error) {
+	api := newCustomerAPI()
+	defer api.Close()
+
+	if err = os.MkdirAll("bin", 0o755); err != nil {
+		return err
+	}
+	enrichedFile, err := os.Create("bin/enriched.jsonl")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, enrichedFile.Close()) }()
+	rejectedFile, err := os.Create("bin/rejected.jsonl")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, rejectedFile.Close()) }()
+
+	// Set the level to debug to see steps starting and stopping
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	stats := newMetrics()
+
+	p := pipe.New(
+		glow.StopGracetime(10*time.Second),
+		glow.Logger(logger),
+		glow.Middleware(stats.middleware),
+	)
+
+	lines := pipe.Read(p, readLines("orders.csv"), pipe.Key("read"))
+	orders, badLines := pipe.TryMap(lines, parse, pipe.Key("parse"))
+	enriched, badOrders := pipe.TryMap(orders, api.enrich, pipe.Key("enrich"),
+		pipe.Replicas(8),
+		pipe.Retry(5, pipe.Exponential(10*time.Millisecond, 200*time.Millisecond)),
+	)
+
+	// An error of writing a file is not handled, so it ends the run
+	enriched.Capture(writeJSON[EnrichedOrder](enrichedFile), pipe.Key("write"))
+	done := enriched.Count(pipe.Key("done"))
+
+	rejected := pipe.Merge(
+		badLines.Map(reject[string], pipe.Key("reject-line")),
+		badOrders.Map(reject[Order], pipe.Key("reject-order")),
+	)
+	rejected.Capture(writeJSON[Rejected](rejectedFile), pipe.Key("write-rejected"))
+	failed := rejected.Count(pipe.Key("failed"))
+
+	if err = p.Draw("bin/network.gv"); err != nil {
+		return err
+	}
+
+	// Orders in progress are finished when the process is told to stop
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+	defer context.AfterFunc(ctx, func() { _ = p.Stop() })()
+
+	if err = p.Run(context.Background()); err != nil {
+		return err
+	}
+	logger.Info("orders processed", "enriched", done.Value(), "rejected", failed.Value(), "took", p.Uptime())
+	stats.log(logger)
+	return p.Draw("bin/network-tally.gv")
+}
+
+func readLines(name string) func(context.Context, pipe.Emit[string]) error {
+	return func(_ context.Context, emit pipe.Emit[string]) error {
+		f, err := os.Open(name)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+
+		scanner := bufio.NewScanner(f)
+		for scanner.Scan() {
+			if !emit(scanner.Text()) {
+				return nil
+			}
+		}
+		return scanner.Err()
+	}
+}
+
+func parse(_ context.Context, line string, emit pipe.Emit[Order]) error {
+	fields := strings.Split(line, ",")
+	if len(fields) != 3 {
+		return fmt.Errorf("%d fields, want 3", len(fields))
+	}
+	id, err := strconv.Atoi(fields[0])
+	if err != nil {
+		return fmt.Errorf("bad id: %w", err)
+	}
+	amount, err := strconv.ParseFloat(fields[2], 64)
+	if err != nil {
+		return fmt.Errorf("bad amount: %w", err)
+	}
+	emit(Order{ID: id, Customer: fields[1], Amount: amount})
+	return nil
+}
+
+func reject[T any](_ context.Context, f pipe.Failed[T], emit pipe.Emit[Rejected]) error {
+	emit(Rejected{Item: f.Item, Reason: f.Err.Error(), Attempts: f.Attempts})
+	return nil
+}
+
+func writeJSON[T any](w io.Writer) func(context.Context, T) error {
+	enc := json.NewEncoder(w)
+	return func(_ context.Context, v T) error {
+		return enc.Encode(v)
+	}
+}
