@@ -93,7 +93,12 @@ func (s *Seq) step(kind StepKind, opt ...StepOpt) *Seq {
 	if len(key) == 0 {
 		key = fmt.Sprintf("%s-%s", keyPart, kind)
 	}
-	s.plan.Step(append(opt, StepKey(key), Connection(s.preStep))...)
+	opt = append(opt, StepKey(key))
+	// The first step has nothing to connect to
+	if len(s.preStep) > 0 {
+		opt = append(opt, Connection(s.preStep))
+	}
+	s.plan.Step(opt...)
 	s.preStep = key
 	return s
 }

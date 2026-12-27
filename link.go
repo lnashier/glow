@@ -19,11 +19,42 @@ type Link struct {
 	y       *Node
 	paused  bool
 	removed bool
-	closed  bool
-	once    sync.Once
-	ch      chan any
+	ch      *channel
 	size    int
 	tally   int
+}
+
+// channel carries data over the Link.
+// All egress links of a distributor Node share one channel, so it must be opened and closed as one.
+type channel struct {
+	data   chan any
+	size   int
+	once   sync.Once
+	closed bool
+}
+
+func newChannel(size int) *channel {
+	return &channel{
+		data: make(chan any, size),
+		size: size,
+	}
+}
+
+// close closes the channel, it is safe to call it for every Link sharing the channel.
+func (c *channel) close() {
+	c.once.Do(func() {
+		close(c.data)
+		c.closed = true
+	})
+}
+
+// reopen makes a closed channel usable again, it does nothing if the channel is already open.
+func (c *channel) reopen() {
+	if c.closed {
+		c.data = make(chan any, c.size)
+		c.once = sync.Once{}
+		c.closed = false
+	}
 }
 
 type LinkOpt func(*Link)
@@ -65,7 +96,7 @@ func (l *Link) Uptime() time.Duration {
 }
 
 // AddLink connects from-node to to-node.
-// Once Link is made, nodes are said to be communicating over the Link in the direction from -> to.
+// Once the Link is made, nodes are said to be communicating over the Link in the direction from -> to.
 // See:
 //   - RemoveLink
 //   - PauseLink
@@ -91,7 +122,7 @@ func (n *Network) AddLink(from, to string, opt ...LinkOpt) error {
 		return ErrCyclesNotAllowed
 	}
 
-	// check if session is in progress
+	// check if the session is in progress
 	n.session.mu.RLock()
 	defer n.session.mu.RUnlock()
 
@@ -105,7 +136,7 @@ func (n *Network) AddLink(from, to string, opt ...LinkOpt) error {
 	link.apply(opt...)
 
 	if xNode.distributor {
-		// if there exists another egress for node-x then get existing channel
+		// if there exists another egress for node-x, then get an existing channel
 		if xEgress := n.egress[xNode.Key()]; len(xEgress) > 0 {
 			for _, xLink := range xEgress {
 				link.ch = xLink.ch
@@ -115,7 +146,7 @@ func (n *Network) AddLink(from, to string, opt ...LinkOpt) error {
 	}
 
 	if link.ch == nil {
-		link.ch = make(chan any, link.size)
+		link.ch = newChannel(link.size)
 	}
 
 	if _, ok := n.egress[from]; !ok {
@@ -142,7 +173,7 @@ func (n *Network) RemoveLink(from, to string) error {
 		return err
 	}
 
-	// check if session is in progress
+	// check if the session is in progress
 	n.session.mu.RLock()
 	defer n.session.mu.RUnlock()
 
@@ -176,7 +207,7 @@ func (n *Network) PauseLink(from, to string) error {
 		return ErrLinkAlreadyPaused
 	}
 
-	// check if session is in progress
+	// check if the session is in progress
 	n.session.mu.RLock()
 	defer n.session.mu.RUnlock()
 
@@ -197,7 +228,7 @@ func (n *Network) ResumeLink(from, to string) error {
 		return err
 	}
 
-	// check if session is in progress
+	// check if the session is in progress
 	n.session.mu.RLock()
 	defer n.session.mu.RUnlock()
 
@@ -291,20 +322,13 @@ func (n *Network) Egress(key string) []*Link {
 // closeEgress closes all outgoing Link(s) for the Node.
 func (n *Network) closeEgress(node *Node) {
 	for _, link := range n.Egress(node.Key()) {
-		link.once.Do(func() {
-			close(link.ch)
-			link.closed = true
-		})
+		link.ch.close()
 	}
 }
 
 // refreshEgress opens all outgoing Link(s) for the Node.
 func (n *Network) refreshEgress(node *Node) {
 	for _, link := range n.Egress(node.Key()) {
-		if link.closed {
-			link.closed = false
-			link.once = sync.Once{}
-			link.ch = make(chan any, link.size)
-		}
+		link.ch.reopen()
 	}
 }

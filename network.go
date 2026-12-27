@@ -112,7 +112,7 @@ func (n *Network) Start(ctx context.Context) error {
 }
 
 // Stop signals the Network to cease all communications.
-// If stop grace period is set, communications will terminate after that period.
+// If a stop grace period is set, communications will terminate after that period.
 func (n *Network) Stop() error {
 	n.log("Stopping network")
 	defer n.log("Network signaled to stop")
@@ -124,7 +124,7 @@ func (n *Network) Stop() error {
 
 // Purge cleans up the Network by removing isolated Node(s) and removed Link(s).
 func (n *Network) Purge() error {
-	// check if session is in progress
+	// check if the session is in progress
 	n.session.mu.RLock()
 	defer n.session.mu.RUnlock()
 
