@@ -195,3 +195,137 @@ func TestBatchErrors(t *testing.T) {
 		}
 	}
 }
+
+type event struct {
+	user string
+	n    int
+}
+
+func userOf(e event) string { return e.user }
+
+// events emits an event for each user in the list, with a pause before each of them.
+func events(pause time.Duration, users ...string) func(context.Context, pipe.Emit[event]) error {
+	return func(_ context.Context, emit pipe.Emit[event]) error {
+		for i, user := range users {
+			time.Sleep(pause)
+			emit(event{user, i})
+		}
+		return nil
+	}
+}
+
+// brief describes batches as key:numbers.
+func brief(batches []pipe.KeyBatch[string, event]) []string {
+	var out []string
+	for _, b := range batches {
+		text := b.Key + ":"
+		for _, e := range b.Items {
+			if e.user != b.Key {
+				text += "!"
+			}
+			text += fmt.Sprint(e.n)
+		}
+		out = append(out, text)
+	}
+	return out
+}
+
+func TestBatchBy(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		users string
+		size  int
+		opt   []pipe.StepOpt
+		want  []string
+	}{
+		{name: "empty", size: 2},
+		{name: "full, then the oldest first", users: "abacab", size: 3, want: []string{"a:024", "b:15", "c:3"}},
+		{name: "same key again", users: "aabaab", size: 2, want: []string{"a:01", "a:34", "b:25"}},
+		{name: "one open", users: "aabba", size: 9, opt: []pipe.StepOpt{pipe.MaxOpen(1)}, want: []string{"a:01", "b:23", "a:4"}},
+		{name: "oldest makes place", users: "abcabd", size: 9, opt: []pipe.StepOpt{pipe.MaxOpen(3)}, want: []string{"a:03", "b:14", "c:2", "d:5"}},
+		{name: "size one", users: "aba", size: 1, opt: []pipe.StepOpt{pipe.MaxOpen(1)}, want: []string{"a:0", "b:1", "a:2"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := pipe.New()
+			var users []string
+			for _, r := range tt.users {
+				users = append(users, string(r))
+			}
+			got := pipe.BatchBy(pipe.Read(p, events(0, users...)), userOf, tt.size, 0, tt.opt...).Collect()
+			for range 2 {
+				mustRun(t, p)
+				if !slices.Equal(brief(got.Value()), tt.want) {
+					t.Errorf("got %v, want %v", brief(got.Value()), tt.want)
+				}
+			}
+		})
+	}
+}
+
+func TestBatchByTimeOfEachKey(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		begin := time.Now()
+		p := pipe.New()
+		var got []string
+		// events at 400ms, 800ms, 1200ms and so on
+		pipe.BatchBy(pipe.Read(p, events(400*time.Millisecond, "a", "b", "a", "a", "b", "b", "b")), userOf, 3, time.Second).
+			Capture(func(_ context.Context, b pipe.KeyBatch[string, event]) error {
+				got = append(got, fmt.Sprintf("%s at %s", brief([]pipe.KeyBatch[string, event]{b})[0], time.Since(begin)))
+				return nil
+			})
+		if err := p.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{
+			"a:02 at 1.4s",  // a second after 0
+			"b:1 at 1.8s",   // a second after 1
+			"a:3 at 2.6s",   // a second after 3
+			"b:456 at 2.8s", // full
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+}
+
+func TestBatchByKeepsAllData(t *testing.T) {
+	for _, replicas := range []int{1, 3} {
+		p := pipe.New()
+		var got []int
+		pipe.BatchBy(pipe.Read(p, numbers(1000)), func(n int) int { return n % 37 }, 5, time.Millisecond, pipe.MaxOpen(10), pipe.Replicas(replicas)).
+			Capture(func(_ context.Context, b pipe.KeyBatch[int, int]) error {
+				if len(b.Items) == 0 || len(b.Items) > 5 || !slices.IsSorted(b.Items) {
+					t.Errorf("bad batch %v", b)
+				}
+				for _, n := range b.Items {
+					if n%37 != b.Key {
+						t.Errorf("%d is in the batch of %d", n, b.Key)
+					}
+				}
+				got = append(got, b.Items...)
+				return nil
+			})
+		mustRun(t, p)
+		checkOnce(t, "batches", got, 1000)
+	}
+}
+
+func TestBatchByErrors(t *testing.T) {
+	for name, tt := range map[string]struct {
+		build func(pipe.Stream[int])
+		want  error
+	}{
+		"size":     {func(s pipe.Stream[int]) { pipe.BatchBy(s, isEven, 0, 0).Count() }, pipe.ErrBadBatch},
+		"wait":     {func(s pipe.Stream[int]) { pipe.BatchBy(s, isEven, 1, -1).Count() }, pipe.ErrBadBatch},
+		"max open": {func(s pipe.Stream[int]) { pipe.BatchBy(s, isEven, 1, 0, pipe.MaxOpen(0)).Count() }, pipe.ErrBadBatch},
+		"no key":   {func(s pipe.Stream[int]) { pipe.BatchBy[int, int](s, nil, 1, 0).Count() }, glow.ErrNodeFunctionMissing},
+		"batch":    {func(s pipe.Stream[int]) { pipe.Batch(s, 1, 0, pipe.MaxOpen(1)).Count() }, pipe.ErrBadBatch},
+		"map":      {func(s pipe.Stream[int]) { s.Map(toText, pipe.MaxOpen(1)).Count() }, pipe.ErrBadBatch},
+	} {
+		p := pipe.New()
+		tt.build(pipe.Read(p, numbers(1)))
+		if err := run(t, p); !errors.Is(err, tt.want) {
+			t.Errorf("%s: %v, want %v", name, err, tt.want)
+		}
+	}
+}

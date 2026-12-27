@@ -79,6 +79,7 @@ func run() (err error) {
 	orders, badLines := pipe.TryMap(lines, parse, pipe.Key("parse"))
 	enriched, badOrders := pipe.TryMap(orders, api.enrich, pipe.Key("enrich"),
 		pipe.Replicas(8),
+		pipe.Rate(20, 50*time.Millisecond),
 		pipe.Retry(5, pipe.Exponential(10*time.Millisecond, 200*time.Millisecond)),
 	)
 

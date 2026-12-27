@@ -63,13 +63,18 @@ func Merge[T any](first Stream[T], more ...Stream[T]) Stream[T] {
 // Map adds a step that emits zero or more data points, of any type, for every data point it receives.
 // An error ends the run, see [TryMap] and [Retry].
 func (s Stream[T]) Map[Out any](f func(ctx context.Context, in T, emit Emit[Out]) error, opt ...StepOpt) Stream[Out] {
-	st := &step{canRetry: true}
+	st := &step{callable: true}
 	st.add = func(key string, opt ...glow.NodeOpt) error {
 		if f == nil {
 			return glow.ErrNodeFunctionMissing
 		}
 		if st.retries == 0 {
-			return addNode(s.p, key, f, opt)
+			return addNode(s.p, key, func(ctx context.Context, in T, emit Emit[Out]) error {
+				if !st.allow(ctx) {
+					return nil
+				}
+				return f(ctx, in, emit)
+			}, opt)
 		}
 		return addNode(s.p, key, func(ctx context.Context, in T, emit Emit[Out]) error {
 			out, attempts, done, err := process(ctx, st, in, f)
@@ -94,7 +99,7 @@ func (s Stream[T]) Map[Out any](f func(ctx context.Context, in T, emit Emit[Out]
 //
 // It is not a method, as Go doesn't allow a method of Stream[T] to return Stream[Failed[T]].
 func TryMap[T, Out any](s Stream[T], f func(ctx context.Context, in T, emit Emit[Out]) error, opt ...StepOpt) (Stream[Out], Stream[Failed[T]]) {
-	st := &step{canRetry: true}
+	st := &step{callable: true}
 	st.add = func(key string, opt ...glow.NodeOpt) error {
 		if f == nil {
 			return glow.ErrNodeFunctionMissing
@@ -182,7 +187,7 @@ func (s Stream[T]) Peek(f func(in T), opt ...StepOpt) Stream[T] {
 // Capture adds a step that consumes the data, for example to store it. It ends the Stream.
 // An error ends the run, see [TryCapture] and [Retry].
 func (s Stream[T]) Capture(f func(ctx context.Context, in T) error, opt ...StepOpt) {
-	st := &step{canRetry: true, terminal: true}
+	st := &step{callable: true, terminal: true}
 	st.add = func(key string, opt ...glow.NodeOpt) error {
 		if f == nil {
 			return glow.ErrNodeFunctionMissing
@@ -205,7 +210,7 @@ func (s Stream[T]) Capture(f func(ctx context.Context, in T) error, opt ...StepO
 //
 // Data points that are not done when the run is ended are not returned.
 func TryCapture[T any](s Stream[T], f func(ctx context.Context, in T) error, opt ...StepOpt) Stream[Failed[T]] {
-	st := &step{canRetry: true}
+	st := &step{callable: true}
 	st.add = func(key string, opt ...glow.NodeOpt) error {
 		if f == nil {
 			return glow.ErrNodeFunctionMissing
@@ -294,7 +299,7 @@ func (r *Result[T]) Value() T {
 }
 
 func addNode[In, Out any](p *Pipeline, key string, f func(context.Context, In, Emit[Out]) error, opt []glow.NodeOpt) error {
-	var turn turn
+	turn := make(turn, 1)
 	_, err := typed.AddNode(p.net, key, func(ctx context.Context, in In, emit Emit[Out]) error {
 		return turn.take(ctx, key, func() error {
 			return f(ctx, in, emit)
@@ -304,7 +309,7 @@ func addNode[In, Out any](p *Pipeline, key string, f func(context.Context, In, E
 }
 
 func addSink[In any](p *Pipeline, key string, f func(context.Context, In) error, opt []glow.NodeOpt) error {
-	var turn turn
+	turn := make(turn, 1)
 	_, err := typed.AddSink(p.net, key, func(ctx context.Context, in In) error {
 		return turn.take(ctx, key, func() error {
 			return f(ctx, in)
@@ -315,14 +320,17 @@ func addSink[In any](p *Pipeline, key string, f func(context.Context, In) error,
 
 // turn makes sure that the function of a Node is called for one data point at a time.
 // The Network calls it concurrently when the Node has more than one ingress Link.
-type turn struct {
-	mu sync.Mutex
-}
+// It is a channel, not a mutex, so that pipelines can be tested with simulated time, see [testing/synctest].
+type turn chan struct{}
 
 // take waits for the turn and calls the function. Steps never form a loop, so the turn always comes.
-func (t *turn) take(ctx context.Context, key string, f func() error) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+func (t turn) take(ctx context.Context, key string, f func() error) error {
+	select {
+	case t <- struct{}{}:
+	case <-ctx.Done():
+		return nil
+	}
+	defer func() { <-t }()
 
 	if ctx.Err() != nil {
 		// The run has ended while waiting

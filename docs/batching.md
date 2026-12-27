@@ -37,6 +37,24 @@ There are never empty batches. With `wait` of zero there is no time limit, and o
   rejected := rows.Map(insertAll) // emits the rows refused by the database
   ```
 
+## Batches by key
+
+Some data can only be stored together when it belongs together: rows of one table, or orders of one customer.
+
+```go
+batches := pipe.BatchBy(orders, func(o Order) string { return o.Customer }, 100, time.Second)
+batches.Capture(func(ctx context.Context, b pipe.KeyBatch[string, Order]) error {
+	return store(ctx, b.Key, b.Items)
+})
+```
+
+- Each key has its own batch, with its own `size` and `wait`.
+- At most 1000 batches are filled at the same time. When one more is needed, the oldest one is sent before it is full.
+  `pipe.MaxOpen(n)` changes the limit. The step holds up to `MaxOpen` times `size` data points.
+- With many more keys than `MaxOpen`, most of the batches are small. Increase the limit, or sort the data by key first.
+- Data with the same key stays in order. With replicas of the `BatchBy` step it doesn't, as each replica makes its own
+  batches. Use replicas for the next step instead, if the order of batches doesn't matter.
+
 ## What the core needed
 
 A Node Function is called for each data point, so it can't know that there is no more input, or do anything while no data
@@ -70,5 +88,3 @@ or totals emitted at the end.
 ## Left out
 
 - **Limit by size in bytes:** can be added as an option when it is needed.
-- **Batches by key**, for example one for each customer: it needs a limit on the number of open batches, and is a separate
-  step.

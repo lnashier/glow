@@ -194,3 +194,69 @@ func TestStreamFuncMiddleware(t *testing.T) {
 		t.Errorf("called %d times, emitted %d", calls.Load(), emitted.Load())
 	}
 }
+
+// Input that ends because of a failure or a sudden stop must not be taken as complete.
+func TestStreamFuncIncompleteInput(t *testing.T) {
+	errSeed := errors.New("seed failed")
+	for name, end := range map[string]func(context.Context, *glow.Network) error{
+		"failure": func(context.Context, *glow.Network) error { return errSeed },
+		"stop": func(ctx context.Context, net *glow.Network) error {
+			go func() { _ = net.Stop() }()
+			<-ctx.Done()
+			return nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var complete atomic.Int64
+			for range 300 {
+				net := glow.New()
+				addNode(t, net, "seed", glow.EmitFunc(func(ctx context.Context, _ any, emit func(any)) error {
+					emit(1)
+					return end(ctx, net)
+				}))
+				addNode(t, net, "mid", glow.BasicFunc(func(_ context.Context, in any) (any, error) { return in, nil }))
+				addNode(t, net, "last", glow.StreamFunc(func(ctx context.Context, in <-chan any, _ func(any)) error {
+					for range in {
+					}
+					if ctx.Err() == nil {
+						complete.Add(1)
+					}
+					return nil
+				}))
+				addLink(t, net, "seed", "mid")
+				addLink(t, net, "mid", "last")
+				err := wait(t, run(context.Background(), net))
+				if name == "failure" && !errors.Is(err, errSeed) || name == "stop" && err != nil {
+					t.Fatalf("Start: %v", err)
+				}
+			}
+			if got := complete.Load(); got != 0 {
+				t.Errorf("input was taken as complete %d times of 300", got)
+			}
+		})
+	}
+}
+
+// Nothing is left in the links after a failure.
+func TestRestartAfterFailure(t *testing.T) {
+	net := glow.New()
+	fail := true
+	var got atomic.Int64
+	addNode(t, net, "seed", emitN(50))
+	addNode(t, net, "last", glow.BasicFunc(func(context.Context, any) (any, error) {
+		if fail {
+			return nil, errors.New("node failed")
+		}
+		got.Add(1)
+		return nil, nil
+	}))
+	if err := net.AddLink("seed", "last", glow.Size(20)); err != nil {
+		t.Fatal(err)
+	}
+	if err := wait(t, run(context.Background(), net)); err == nil {
+		t.Fatal("want an error")
+	}
+	fail = false
+	start(t, net)
+	checkShares(t, 50, &got)
+}

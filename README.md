@@ -84,7 +84,24 @@ point has waited long enough, or when there is no more input:
 pipe.Batch(rows, 100, time.Second).Capture(insertAll)
 ```
 
-See [batching](docs/batching.md) for details.
+`BatchBy` makes a separate batch for each key, for example for each customer. See [batching](docs/batching.md) for
+details.
+
+### Rate Limits
+
+`Rate` limits the calls of a step, together for all of its replicas and retries:
+
+```go
+ids.Map(getCustomer, pipe.Replicas(8), pipe.Rate(50, time.Second))
+```
+
+The same option can be used for more than one step to share the limit. See [rate limiting](docs/rate-limiting.md) for
+details.
+
+### Testing
+
+Pipelines work with the simulated time of `testing/synctest`, so delays, batches and rate limits can be tested without
+waiting.
 
 Use the Network directly for anything that is not a pipeline, such as cycles.
 

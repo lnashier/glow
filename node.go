@@ -286,8 +286,8 @@ func (n *Network) Terminals() []string {
 }
 
 // nodeUp runs the Node until its work is done or ctx is done.
-// If the Node is a seed-node, it is also told to stop when seedCtx is done.
-func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
+// If the Node is a seed-node, it is also told to stop when the seedCtx of the run is done.
+func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 
 	removed := func(l *Link) bool {
 		return l.removed.Load()
@@ -320,6 +320,20 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 	node.session.begin()
 	defer node.session.end()
 
+	// Closed links tell downstream nodes that there is no more data. If the Node has failed or the run is ending,
+	// data is not complete, so links are left open, and downstream nodes find out from their context.
+	// The context of the run is checked too, as it is done slightly before the contexts made from it.
+	closeEgress := func() {
+		if ctx.Err() == nil && r.ctx.Err() == nil {
+			n.closeEgress(node)
+		}
+	}
+	defer func() {
+		if err == nil {
+			closeEgress()
+		}
+	}()
+
 	// departed is closed when the Node goes away before its ingress links are closed.
 	departed := make(chan struct{})
 	depart := sync.OnceFunc(func() {
@@ -343,11 +357,11 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 		if err := n.streamUp(ctx, node, ingress, egress, abandon); err != nil {
 			return err
 		}
+		closeEgress()
 		abandonWg.Wait()
 	case len(ingress) == 0 && len(egress) > 0:
 		n.log.Debug("node is up", "node", node.Key(), "role", "seed", "ingress", len(ingress), "egress", len(egress))
 		defer n.log.Debug("node is down", "node", node.Key())
-		defer n.closeEgress(node)
 
 		// When the seed-node has EmitFunc set, the node function is called once.
 		// The seed-node has the option to emit as many data points as needed during
@@ -390,7 +404,7 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 		// but data it has already produced is still sent.
 		seedingCtx, seedingCancel := context.WithCancel(nodeCtx)
 		defer seedingCancel()
-		defer context.AfterFunc(seedCtx, seedingCancel)()
+		defer context.AfterFunc(r.seedCtx, seedingCancel)()
 
 		nodeWg.Go(func() error {
 			// There is no incoming data, so nothing is passed to node function.
@@ -401,7 +415,7 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 				}
 			})
 			close(nodeDataCh)
-			if errors.Is(nodeErr, context.Canceled) && seedCtx.Err() != nil && nodeCtx.Err() == nil {
+			if errors.Is(nodeErr, context.Canceled) && r.seedCtx.Err() != nil && nodeCtx.Err() == nil {
 				// Stopping is not a failure
 				return nil
 			}
@@ -435,7 +449,6 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 	case len(ingress) > 0 && len(egress) > 0:
 		n.log.Debug("node is up", "node", node.Key(), "role", "transit", "ingress", len(ingress), "egress", len(egress))
 		defer n.log.Debug("node is down", "node", node.Key())
-		defer n.closeEgress(node)
 
 		// When transit-node has EmitFunc set, the node function is called for every incoming data point.
 		// Transit-node can choose to emit as many data points and return control back to get next incoming data point.
@@ -533,7 +546,7 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 		}
 		// Close egress links before waiting on abandoned ingress links.
 		// In a loop, ingress links are closed only after egress links are closed.
-		n.closeEgress(node)
+		closeEgress()
 		abandonWg.Wait()
 	case len(ingress) > 0 && len(egress) == 0:
 		n.log.Debug("node is up", "node", node.Key(), "role", "terminal", "ingress", len(ingress), "egress", len(egress))
@@ -601,12 +614,11 @@ func (n *Network) nodeUp(ctx, seedCtx context.Context, node *Node) error {
 	return nil
 }
 
-// streamUp runs the Node that has StreamFunc set. Egress links are closed when it returns.
+// streamUp runs the Node that has StreamFunc set.
 // Function abandon is called for ingress links that are still open when the Node goes away.
 func (n *Network) streamUp(ctx context.Context, node *Node, ingress, egress []*Link, abandon func(*Link)) error {
 	n.log.Debug("node is up", "node", node.Key(), "role", "stream", "ingress", len(ingress), "egress", len(egress))
 	defer n.log.Debug("node is down", "node", node.Key())
-	defer n.closeEgress(node)
 
 	nodeWg, nodeCtx := errgroup.WithContext(ctx)
 	in := make(chan any)

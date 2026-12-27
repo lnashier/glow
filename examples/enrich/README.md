@@ -3,7 +3,7 @@
 Reads orders from a file, adds customer details from an API, and writes them to another file. It shows how to use
 [pipe](../../pipe) in a service:
 
-- The API is called for 8 orders at a time.
+- The API is called for 8 orders at a time, and no more than 20 times in 50ms.
 - The API is unreliable and limits the number of requests, so calls are retried with a growing delay.
 - Lines that can't be parsed, unknown customers and orders that failed too many times go to a separate file with the reason.
 - Orders are written in batches of 10, without waiting for longer than 100ms.

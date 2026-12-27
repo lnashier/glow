@@ -4,8 +4,13 @@
 
 ### Added
 
-- `pipe.Batch` groups data by count and time.
+- `pipe.Batch` groups data by count and time, and `pipe.BatchBy` does the same for each key.
+- `pipe.Rate` limits the calls of a step in a period of time.
 - `StreamFunc`, a Node Function that is called once and reads data on its own.
+
+### Fixed
+
+- Pipelines with replicas could hang in tests that use `testing/synctest`.
 
 ## v0.4.0 (2026-12-26)
 

@@ -112,11 +112,16 @@ func (n *Network) up(r *run) error {
 
 	for _, node := range nodes {
 		wg.Go(func() error {
-			return n.nodeUp(netCtx, r.seedCtx, node)
+			return n.nodeUp(netCtx, r, node)
 		})
 	}
 
-	return wg.Wait()
+	err := wg.Wait()
+	// Links are left open by nodes that didn't finish their work
+	for _, node := range nodes {
+		n.closeEgress(node)
+	}
+	return err
 }
 
 // Stop signals the Network to cease all communications.

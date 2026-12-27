@@ -68,10 +68,15 @@ type step struct {
 	consumers int  // number of steps using the data of this step
 	terminal  bool // set if the step doesn't send data
 
-	canRetry bool // set if the step supports retries
+	callable bool // set if the step supports options about the calls of its function: Retry and Rate
 	retry    bool // set if retries are requested
 	retries  int
 	delay    func(retry int) time.Duration
+	limits   []*limiter
+
+	keyed      bool // set if the step makes batches by key
+	maxOpenSet bool
+	maxOpen    int
 
 	// add adds a Node for one replica
 	add func(key string, opt ...glow.NodeOpt) error
@@ -169,11 +174,22 @@ func (p *Pipeline) append(kind string, s *step, opt []StepOpt, upstream ...*step
 	if s.replicas < 1 {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w", s.key, ErrBadReplicas))
 	}
-	if s.retry && !s.canRetry {
+	if s.retry && !s.callable {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w: not supported by the step", s.key, ErrBadRetry))
 	}
 	if s.retries < 0 {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w: negative number", s.key, ErrBadRetry))
+	}
+	if s.maxOpenSet && (!s.keyed || s.maxOpen < 1) {
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: MaxOpen must be positive, and is only for BatchBy", s.key, ErrBadBatch))
+	}
+	for _, l := range s.limits {
+		if !s.callable {
+			p.errs = append(p.errs, fmt.Errorf("%s: %w: not supported by the step", s.key, ErrBadRate))
+		}
+		if l.n < 1 || l.per <= 0 {
+			p.errs = append(p.errs, fmt.Errorf("%s: %w: number and period must be positive", s.key, ErrBadRate))
+		}
 	}
 	return p.connect(s, upstream)
 }

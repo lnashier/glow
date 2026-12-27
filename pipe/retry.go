@@ -79,6 +79,9 @@ func (e *permanentError) Unwrap() error {
 // It returns false if the run has ended before that.
 func (s *step) attempt(ctx context.Context, f func() error) (int, bool, error) {
 	for n := 1; ; n++ {
+		if !s.allow(ctx) {
+			return n - 1, false, nil
+		}
 		err := f()
 		if err == nil || n > s.retries || errors.Is(err, glow.ErrNodeGoingAway) {
 			return n, true, err
