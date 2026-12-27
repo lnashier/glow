@@ -13,21 +13,20 @@ import (
 // ErrBadRetry is returned when [Retry] is used with a step that doesn't support it, or with a negative number.
 var ErrBadRetry = errors.New("bad retry")
 
-// Failed is a data point that could not be processed.
+// Failed is an item that could not be processed.
 type Failed[T any] struct {
 	Item     T
 	Err      error
 	Attempts int // number of times the function was called
 }
 
-// Retry calls the function of the step up to n more times for the same data point when it returns an error.
-// It waits for the given delay before each retry, starting with retry 1. There is no delay if it is nil.
+// Retry retries a failed call up to n times, waiting delay(1), delay(2) and so on before each retry.
+// A nil delay retries immediately. See [Exponential] for a growing delay, and [Permanent] for errors not worth retrying.
 //
-// It is supported by [Stream.Map], [TryMap], [Stream.Capture] and [TryCapture].
-// Data emitted by a failed attempt is dropped, so data is sent only after the function returns.
-// The step, or its replica, doesn't take another data point until this one is done.
+// It works with [Stream.Map], [TryMap], [Stream.Capture] and [TryCapture].
 //
-// See [Permanent] for errors that should not be retried.
+// What a failed attempt has emitted is dropped, so items are sent only after the function succeeds. The replica doesn't take
+// another item until this one is done.
 func Retry(n int, delay func(retry int) time.Duration) StepOpt {
 	return func(s *step) {
 		s.retry = true
@@ -36,8 +35,8 @@ func Retry(n int, delay func(retry int) time.Duration) StepOpt {
 	}
 }
 
-// Exponential returns a delay for [Retry] that doubles every time, starting with first, and is never longer than most.
-// The actual delay is random, between a half of it and all of it, so that replicas don't retry at the same time.
+// Exponential returns a delay for [Retry] that starts at first and doubles each time, up to most.
+// Each delay is randomized between half of that and all of it, so that replicas don't retry at the same time.
 func Exponential(first, most time.Duration) func(retry int) time.Duration {
 	return func(retry int) time.Duration {
 		d := min(first, most)
@@ -55,7 +54,7 @@ func Exponential(first, most time.Duration) func(retry int) time.Duration {
 	}
 }
 
-// Permanent marks an error that should not be retried.
+// Permanent marks an error that [Retry] should not retry.
 func Permanent(err error) error {
 	if err == nil {
 		return nil
@@ -75,8 +74,8 @@ func (e *permanentError) Unwrap() error {
 	return e.err
 }
 
-// attempt calls the function until it succeeds or there are no more retries, and returns the number of calls.
-// It returns false if the run has ended before that.
+// attempt calls f until it succeeds or no retries are left, and returns the number of calls.
+// It returns false if the run ends before that.
 func (s *step) attempt(ctx context.Context, m *meter, f func() error) (int, bool, error) {
 	for n := 1; ; n++ {
 		if !s.allow(ctx, m) {
@@ -117,7 +116,7 @@ func sleep(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// sleep is measured as waiting.
+// sleep is like the function sleep, and counts the time as waiting.
 func (m *meter) sleep(ctx context.Context, d time.Duration) bool {
 	if d <= 0 {
 		return sleep(ctx, d)
@@ -127,7 +126,7 @@ func (m *meter) sleep(ctx context.Context, d time.Duration) bool {
 	return sleep(ctx, d)
 }
 
-// process calls the function of a step that is used with Map or TryMap, and returns the data it has emitted.
+// process calls the function of a Map or TryMap step, and returns the items it has emitted.
 func process[In, Out any](ctx context.Context, s *step, m *meter, in In, f func(context.Context, In, Emit[Out]) error) ([]Out, int, bool, error) {
 	var out []Out
 	attempts, done, err := s.attempt(ctx, m, func() error {
@@ -140,7 +139,7 @@ func process[In, Out any](ctx context.Context, s *step, m *meter, in In, f func(
 	return out, attempts, done, err
 }
 
-// afterAttempts adds the number of attempts to the error that ends the run.
+// afterAttempts adds the number of attempts to an error that ends the run.
 func afterAttempts(n int, err error) error {
 	if err == nil || n == 1 {
 		return err

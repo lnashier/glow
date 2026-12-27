@@ -1,10 +1,10 @@
 # Migrating from flow
 
-Package `flow` is deprecated. It keeps working and gets bug fixes, and will be removed in v1.0.
+Package `flow` is deprecated. It still gets bug fixes, and will be removed in v1.0.
 
-- For pipelines, use [`pipe`](../pipe).
-- For networks with cycles, use [`typed`](../typed). `pipe` doesn't support them, so that a pipeline always ends when its
-  input ends.
+- For pipelines, use [`pipe`](https://pkg.go.dev/github.com/lnashier/glow/pipe).
+- For networks with cycles, use [`typed`](https://pkg.go.dev/github.com/lnashier/glow/typed). `pipe` doesn't support cycles, so a pipeline always ends when its input
+  does.
 
 ## Sequential
 
@@ -30,18 +30,18 @@ fmt.Println(count.Value())
 
 ## Plan
 
-Steps are connected by using their streams, instead of keys:
+Connect steps by using their streams instead of keys:
 
 | `flow`                              | `pipe`                                   |
 |-------------------------------------|------------------------------------------|
-| `Connection("a")` in two steps      | use the Stream of `a` twice              |
+| `Connection("a")` in two steps      | use the stream of `a` twice              |
 | `Connection("a", "b")`              | `pipe.Merge(a, b)`                       |
 | `StepKey("a")`                      | `pipe.Key("a")`, only for names          |
 
-## What is different
+## What changes
 
-- **`Distributor` is gone.** Replicas always share the data. Without `flow.Distributor()` on the previous step, every
-  replica processed all the data. If that is what you need, use the Stream more than once:
+- **`Distributor` is gone.** Replicas always share the data. In `flow`, every replica processed all the data unless the
+  previous step was a distributor. If you need that, use the stream more than once:
 
   ```go
   for range 3 {
@@ -49,13 +49,13 @@ Steps are connected by using their streams, instead of keys:
   }
   ```
 
-- **Sharing data between different steps** is not supported by `pipe`, each of them gets all the data. Use `typed` with
+- **Different steps can't share data.** Each step gets all of it. To split data between different functions, use `typed` with
   `glow.Distributor()`.
-- **`Replicas(n)` is a limit.** The function of a step is called at most `n` at a time, one by default.
-- **`Combine` is not needed** to process data one at a time. Use `pipe.Merge` to join streams.
-- **`Collect` doesn't sort.** Use `slices.Sort` or `slices.SortFunc` on the result.
-- **Every Stream has to be used.** End with `Capture` when there is nothing to pass on.
-- **`plug`:** use `os.ReadFile`, `bufio.Scanner` and `strings.FieldsFunc`.
+- **`Replicas(n)` is a limit.** A step makes at most `n` calls at a time, one by default.
+- **You don't need `Combine`** to process items one at a time. Use `pipe.Merge` to join streams.
+- **`Collect` doesn't sort.** Call `slices.Sort` or `slices.SortFunc` on the result.
+- **Every stream must be used.** End with `Capture` when there is nothing to pass on.
+- **`plug` has no replacement.** Use `os.ReadFile`, `bufio.Scanner` and `strings.FieldsFunc`.
 
 ## Cycles
 
@@ -87,4 +87,4 @@ err = typed.Connect(net, pong, ping)
 err = net.Start(ctx)
 ```
 
-A loop doesn't end on its own. Stop the Network, or return `glow.ErrNodeGoingAway` from one of the Nodes.
+A cycle doesn't end on its own. Stop the network, or return `glow.ErrNodeGoingAway` from one of the nodes.

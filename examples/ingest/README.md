@@ -1,7 +1,7 @@
 ### Ingest Events
 
 A service that reads usage events from a queue, adds the price for each account, and stores them in a database. It shows
-how to use [pipe](../../pipe) in a program that runs all the time:
+how to use [pipe](https://pkg.go.dev/github.com/lnashier/glow/pipe) in a program that runs all the time:
 
 - **Nothing is lost.** An event is deleted from the queue only after it is stored. The queue delivers it again otherwise.
 - **Nothing is stored twice.** Events can be delivered more than once, so the database skips the ones it already has.

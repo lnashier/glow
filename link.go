@@ -7,16 +7,12 @@ import (
 	"time"
 )
 
-// Link captures the connection between two nodes.
-// Data flows from x to y over the Link.
-// A Link can have 3 states:
-//   - Closed - The Link enters the closed state when the Link.From Node goes away.
-//     The Link remains in this state until a new session (Network.Start) or system restart.
-//   - Paused - The Link enters the paused state when Network.PauseLink is called.
-//     A Node with all of its ingress links paused stays idle, its function is not called.
-//     The Link remains in this state until resumed (Network.ResumeLink) or system restart.
-//   - Removed - The Link enters the removed state when Network.RemoveLink is called.
-//     The Link remains in this state until added back (Network.AddLink) or system restart.
+// Link carries data from one node to another.
+//
+//   - A closed link has no more data. Links close when the sending node is done, and open again in the next session.
+//   - A paused link carries no data until it is resumed, see [Network.PauseLink]. A node stays idle when all of its
+//     incoming links are paused.
+//   - A removed link carries no data until it is added again, see [Network.RemoveLink].
 type Link struct {
 	x       *Node
 	y       *Node
@@ -27,8 +23,8 @@ type Link struct {
 	tally   atomic.Int64
 }
 
-// channel carries data over the Link.
-// All egress links of a distributor Node share one channel, so it must be opened and closed as one.
+// channel carries the data of a link.
+// All outgoing links of a distributor share one channel, so it must be opened and closed as one.
 type channel struct {
 	data   chan any
 	size   int
@@ -45,7 +41,7 @@ func newChannel(size int) *channel {
 	}
 }
 
-// close closes the channel, it is safe to call it for every Link sharing the channel.
+// close closes the channel. It is safe to call it for every link that shares the channel.
 func (c *channel) close() {
 	c.once.Do(func() {
 		close(c.data)
@@ -53,7 +49,7 @@ func (c *channel) close() {
 	})
 }
 
-// reopen makes a closed channel usable again, it does nothing if the channel is already open.
+// reopen makes a closed channel usable again. It does nothing if the channel is open.
 func (c *channel) reopen() {
 	if c.closed {
 		c.data = make(chan any, c.size)
@@ -62,6 +58,7 @@ func (c *channel) reopen() {
 	}
 }
 
+// LinkOpt configures a [Link].
 type LinkOpt func(*Link)
 
 func (l *Link) apply(opt ...LinkOpt) {
@@ -70,34 +67,36 @@ func (l *Link) apply(opt ...LinkOpt) {
 	}
 }
 
-// Size sets bandwidth for the Link.
+// Size gives the link a buffer of k items. By default, the sender waits until the receiver takes the item.
+//
+// All outgoing links of a [Distributor] share one buffer, and only the size set for the first link counts.
 func Size(k int) LinkOpt {
 	return func(l *Link) {
 		l.size = k
 	}
 }
 
-// From returns the key of the Node that sends data over the Link.
+// From returns the key of the sending node.
 func (l *Link) From() string {
 	return l.x.Key()
 }
 
-// To returns the key of the Node that receives data over the Link.
+// To returns the key of the receiving node.
 func (l *Link) To() string {
 	return l.y.Key()
 }
 
-// Tally returns the total count of data transmitted over the link thus far.
+// Tally returns how many items have passed over the link, in all sessions together. It is safe to call at any time.
 func (l *Link) Tally() int {
 	return int(l.tally.Load())
 }
 
-// active returns true if data can flow over the Link.
+// active reports whether data can flow over the link.
 func (l *Link) active() bool {
 	return !l.paused.Load() && !l.removed.Load()
 }
 
-// Uptime returns how long both ends of the Link have been running, or ran the last time.
+// Uptime returns how long both ends of the link have been running, or how long they ran in the last session.
 func (l *Link) Uptime() time.Duration {
 	if !l.active() {
 		return 0
@@ -117,13 +116,10 @@ func (l *Link) Uptime() time.Duration {
 	return 0
 }
 
-// AddLink connects from-node to to-node.
-// Once the Link is made, nodes are said to be communicating over the Link in the direction from -> to.
-// If the Link was removed earlier, it is replaced with a new Link.
-// See:
-//   - RemoveLink
-//   - PauseLink
-//   - ResumeLink
+// AddLink connects two nodes. Data flows in the direction from -> to.
+// A link that was removed earlier is replaced with a new one.
+//
+// If the network is running, AddLink waits for the session to end.
 func (n *Network) AddLink(from, to string, opt ...LinkOpt) error {
 	// Fail early, without waiting for the session in progress
 	n.mu.RLock()
@@ -133,19 +129,19 @@ func (n *Network) AddLink(from, to string, opt ...LinkOpt) error {
 		return err
 	}
 
-	// check if the session is in progress
+	// Wait for the session in progress
 	n.session.mu.RLock()
 	defer n.session.mu.RUnlock()
 
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
-	// Network could have been modified while waiting
+	// The network could have changed while waiting
 	if err = n.canLink(from, to); err != nil {
 		return err
 	}
 
-	// A removed Link is replaced, as if the Network was purged
+	// Replace a removed link, as if the network was purged
 	if link, _ := n.link(from, to); link != nil {
 		if err = n.removeLink(link); err != nil {
 			return err
@@ -161,7 +157,7 @@ func (n *Network) AddLink(from, to string, opt ...LinkOpt) error {
 	link.apply(opt...)
 
 	if xNode.distributor {
-		// if there exists another egress for node-x, then get an existing channel
+		// All outgoing links of a distributor share one channel
 		if xEgress := n.egress[xNode.Key()]; len(xEgress) > 0 {
 			for _, xLink := range xEgress {
 				link.ch = xLink.ch
@@ -187,7 +183,7 @@ func (n *Network) AddLink(from, to string, opt ...LinkOpt) error {
 	return nil
 }
 
-// canLink checks if from-node can be connected to to-node. Network must be locked by the caller.
+// canLink returns an error if the nodes can't be connected. The caller must hold the lock of the network.
 func (n *Network) canLink(from, to string) error {
 	if link, _ := n.link(from, to); link != nil && !link.removed.Load() {
 		return ErrLinkAlreadyExists
@@ -203,18 +199,16 @@ func (n *Network) canLink(from, to string) error {
 	return nil
 }
 
-// RemoveLink disconnects "from" Node and "to" Node.
-// See:
-//   - AddLink
-//   - PauseLink
-//   - ResumeLink
+// RemoveLink disconnects two nodes. The link is still listed and drawn until [Network.Purge] is called.
+//
+// If the network is running, RemoveLink waits for the session to end.
 func (n *Network) RemoveLink(from, to string) error {
 	link, err := n.Link(from, to)
 	if err != nil {
 		return err
 	}
 
-	// check if the session is in progress
+	// Wait for the session in progress
 	n.session.mu.RLock()
 	defer n.session.mu.RUnlock()
 
@@ -232,11 +226,9 @@ func (n *Network) removeLink(l *Link) error {
 	return nil
 }
 
-// PauseLink pauses communication from Node and to Node.
-// See:
-//   - AddLink
-//   - ResumeLink
-//   - RemoveLink
+// PauseLink stops data from flowing over the link in the next sessions, until [Network.ResumeLink] is called.
+//
+// If the network is running, PauseLink waits for the session to end.
 func (n *Network) PauseLink(from, to string) error {
 	link, err := n.Link(from, to)
 	if err != nil {
@@ -248,7 +240,7 @@ func (n *Network) PauseLink(from, to string) error {
 		return ErrLinkAlreadyPaused
 	}
 
-	// check if the session is in progress
+	// Wait for the session in progress
 	n.session.mu.RLock()
 	defer n.session.mu.RUnlock()
 
@@ -262,16 +254,16 @@ func (n *Network) PauseLink(from, to string) error {
 	return nil
 }
 
-// ResumeLink resumes communication from node and to node.
-// See:
-//   - PauseLink
+// ResumeLink lets data flow over a paused link again.
+//
+// If the network is running, ResumeLink waits for the session to end.
 func (n *Network) ResumeLink(from, to string) error {
 	link, err := n.Link(from, to)
 	if err != nil {
 		return err
 	}
 
-	// check if the session is in progress
+	// Wait for the session in progress
 	n.session.mu.RLock()
 	defer n.session.mu.RUnlock()
 
@@ -283,7 +275,7 @@ func (n *Network) ResumeLink(from, to string) error {
 	return nil
 }
 
-// Link returns connection between from and to nodes if any.
+// Link returns the link between two nodes, or [ErrLinkNotFound].
 func (n *Network) Link(from, to string) (*Link, error) {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
@@ -311,7 +303,7 @@ func (n *Network) link(from, to string) (*Link, error) {
 	return link, nil
 }
 
-// Links returns all the links in the Network.
+// Links returns all links, in no particular order. It includes removed links until [Network.Purge] is called.
 func (n *Network) Links() []*Link {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
@@ -326,7 +318,7 @@ func (n *Network) Links() []*Link {
 	return links
 }
 
-// Ingress returns all the ingress links for the Node.
+// Ingress returns the incoming links of a node. It includes removed links until [Network.Purge] is called.
 func (n *Network) Ingress(key string) []*Link {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
@@ -344,7 +336,7 @@ func (n *Network) Ingress(key string) []*Link {
 	return links
 }
 
-// Egress returns all the egress links for the Node.
+// Egress returns the outgoing links of a node. It includes removed links until [Network.Purge] is called.
 func (n *Network) Egress(key string) []*Link {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
@@ -362,14 +354,14 @@ func (n *Network) Egress(key string) []*Link {
 	return links
 }
 
-// closeEgress closes all outgoing Link(s) for the Node.
+// closeEgress closes all outgoing links of the node.
 func (n *Network) closeEgress(node *Node) {
 	for _, link := range n.Egress(node.Key()) {
 		link.ch.close()
 	}
 }
 
-// refreshEgress opens all outgoing Link(s) for the Node.
+// refreshEgress opens all outgoing links of the node for a new session.
 func (n *Network) refreshEgress(node *Node) {
 	egress := n.Egress(node.Key())
 	for _, link := range egress {
@@ -383,9 +375,9 @@ func (n *Network) refreshEgress(node *Node) {
 	}
 }
 
-// abandon is called when the receiving Node goes away while the Link is still open.
+// abandon is called when the receiving node goes away while the link is still open.
 // If other nodes read from the same channel, they take over the remaining data.
-// Otherwise, the remaining data is dropped so that the sending Node is not blocked.
+// Otherwise, the data is dropped, so that the sending node is not blocked.
 func (l *Link) abandon(ctx context.Context) {
 	if l.ch.readers.Add(-1) > 0 {
 		return

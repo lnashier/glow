@@ -13,16 +13,16 @@ import (
 // ErrBadBatch is returned when [Batch], [BatchBy] or [MaxOpen] is used with a wrong value.
 var ErrBadBatch = errors.New("bad batch")
 
-// defaultMaxOpen is the number of batches BatchBy keeps open, unless MaxOpen is set.
+// defaultMaxOpen is how many batches BatchBy keeps open unless MaxOpen is set.
 const defaultMaxOpen = 1000
 
-// KeyBatch is a batch of data points that have the same key.
+// KeyBatch is a batch of items with the same key.
 type KeyBatch[K comparable, T any] struct {
 	Key   K
 	Items []T
 }
 
-// MaxOpen sets how many batches [BatchBy] can fill at the same time, 1000 by default.
+// MaxOpen sets how many batches [BatchBy] keeps open at the same time, 1000 by default.
 func MaxOpen(n int) StepOpt {
 	return func(s *step) {
 		s.maxOpenSet = true
@@ -30,15 +30,15 @@ func MaxOpen(n int) StepOpt {
 	}
 }
 
-// Batch adds a step that groups data points, for example to store many of them at once.
+// Batch adds a step that groups items, for example to store many of them with one call.
 //
-// A batch is sent when it has size data points, when wait has passed since its first data point arrived, or when there
-// is no more input. There is no time limit if wait is zero. Batches are never empty, and data stays in order.
+// A batch is sent when it has size items, when wait has passed since its first item arrived, or when the input ends. A wait
+// of zero means no time limit. Batches are never empty, and items stay in order.
 //
-// The last batch is dropped, like any other data in progress, if the run is ended without a grace period.
-// With [Replicas], each replica makes its own batches.
+// When the run is stopped without a grace period, the unfinished batch is dropped. With [Replicas], each replica fills its
+// own batches.
 //
-// It is not a method, as Go doesn't allow a method of Stream[T] to return Stream[[]T].
+// Batch is a function because Go doesn't allow a method of Stream[T] to return Stream[[]T].
 func Batch[T any](s Stream[T], size int, wait time.Duration, opt ...StepOpt) Stream[[]T] {
 	st := &step{}
 	st.add = addBatches(s.p, st, size, wait,
@@ -48,13 +48,11 @@ func Batch[T any](s Stream[T], size int, wait time.Duration, opt ...StepOpt) Str
 	return Stream[[]T]{s.p, s.p.append("batch", st, opt, s.step)}
 }
 
-// BatchBy is like [Batch], but data points of a batch have the same key, for example the same customer or table.
+// BatchBy is like [Batch], but fills a separate batch for each key, for example for each customer or table.
 //
-// Each key has its own batch. To limit the memory, at most [MaxOpen] of them are filled at the same time.
-// When one more is needed, the oldest one is sent before it is full.
+// At most [MaxOpen] batches are open at the same time. When one more is needed, the oldest one is sent early.
 //
-// Data points with the same key stay in order. With [Replicas], each replica makes its own batches, so there can be more
-// than one batch with the same key at the same time, and they can be sent out of order.
+// Items with the same key stay in order, unless the step has [Replicas]: each replica fills its own batches.
 func BatchBy[T any, K comparable](s Stream[T], key func(in T) K, size int, wait time.Duration, opt ...StepOpt) Stream[KeyBatch[K, T]] {
 	st := &step{maxOpen: defaultMaxOpen, keyed: true}
 	st.add = addBatches(s.p, st, size, wait, key,
@@ -94,7 +92,7 @@ func addBatches[T any, K comparable](p *Pipeline, s *step, size int, wait time.D
 	}
 }
 
-// batcher fills batches of a single Node.
+// batcher fills the batches of one node.
 type batcher[K comparable, T any] struct {
 	size    int
 	wait    time.Duration
@@ -108,7 +106,7 @@ type batcher[K comparable, T any] struct {
 
 type openBatch[K comparable, T any] struct {
 	KeyBatch[K, T]
-	begin time.Time // when the first data point arrived
+	begin time.Time // when the first item arrived
 }
 
 func (b *batcher[K, T]) run(ctx context.Context, in <-chan any, key func(T) K) {
@@ -174,7 +172,7 @@ func (b *batcher[K, T]) add(key K, data T) {
 	}
 }
 
-// send removes the batch, the next step owns it after that.
+// send removes the batch and emits it. The next step owns it from then on.
 func (b *batcher[K, T]) send(e *list.Element) {
 	batch := b.order.Remove(e).(*openBatch[K, T])
 	delete(b.open, batch.Key)

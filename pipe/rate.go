@@ -13,13 +13,12 @@ import (
 // ErrBadRate is returned when [Rate] is used with a step that doesn't support it, or with values that are not positive.
 var ErrBadRate = errors.New("bad rate")
 
-// Rate limits the calls of the function of the step to n in any period of the given length. Other calls wait.
+// Rate limits the step to n calls in any period of length per. Further calls wait for their turn.
 //
-// The limit is shared by all the replicas, and retries count too. The first n calls are made right away. Use a shorter
-// period to spread them evenly. If the same option is used for more than one step, they share the limit.
-// A step can have more than one limit.
+// All replicas share the limit, and retries count too. The first n calls start right away; to spread calls evenly, use a
+// shorter period. Pass the same option to several steps to share one limit. A step can have more than one limit.
 //
-// It is supported by [Stream.Map], [TryMap], [Stream.Capture] and [TryCapture].
+// It works with [Stream.Map], [TryMap], [Stream.Capture] and [TryCapture].
 func Rate(n int, per time.Duration) StepOpt {
 	l := &limiter{id: limiters.Add(1), n: n, per: per}
 	return func(s *step) {
@@ -36,7 +35,7 @@ func Rate(n int, per time.Duration) StepOpt {
 // limiters is the number of limiters created so far.
 var limiters atomic.Int64
 
-// limiter allows n calls in any period.
+// limiter allows n calls in any period of length per.
 type limiter struct {
 	id  int64
 	n   int
@@ -47,7 +46,7 @@ type limiter struct {
 	next  int         // the oldest call, once there are n of them
 }
 
-// allow waits until the function can be called. It returns false if the run has ended before that.
+// allow waits until the function may be called. It returns false if the run ends before that.
 func (s *step) allow(ctx context.Context, m *meter) bool {
 	if len(s.limits) == 0 {
 		return true
@@ -64,7 +63,7 @@ func (s *step) allow(ctx context.Context, m *meter) bool {
 	}
 }
 
-// reserve records the call if all the limits allow it now. Otherwise, it returns the time to wait.
+// reserve records a call if all limits allow it now. Otherwise, it returns how long to wait.
 func (s *step) reserve() time.Duration {
 	for _, l := range s.limits {
 		l.mu.Lock()

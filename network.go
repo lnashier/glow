@@ -9,7 +9,10 @@ import (
 	"time"
 )
 
-// Network represents nodes and their links.
+// Network is a set of nodes connected by links. Create one with [New], add nodes and links, then call [Network.Start].
+//
+// A running network can't be changed. Methods that add, remove, pause or resume nodes and links wait for the session to
+// end, so a node function that calls one of them blocks forever.
 type Network struct {
 	mu                  *sync.RWMutex
 	session             *session
@@ -24,28 +27,31 @@ type Network struct {
 	preventCycles       bool
 }
 
+// NetworkOpt configures a [Network].
 type NetworkOpt func(*Network)
 
-// IgnoreIsolatedNodes allows the Network to run even when there are isolated nodes.
+// IgnoreIsolatedNodes lets the network run with nodes that have no links. Their functions are not called.
+// By default, [Network.Start] returns [ErrIsolatedNodeFound].
 func IgnoreIsolatedNodes() NetworkOpt {
 	return func(n *Network) {
 		n.ignoreIsolatedNodes = true
 	}
 }
 
-// StopGracetime sets the grace period for which the Network waits for data in progress to be processed
-// before stopping. See Network.Stop.
+// StopGracetime gives the network up to t to process the data in progress when it is stopped.
+// By default, [Network.Stop] drops that data.
+//
+// When the grace period runs out, the remaining data is dropped, and [Network.Start] still returns nil.
 func StopGracetime(t time.Duration) NetworkOpt {
 	return func(n *Network) {
 		n.stopGracetime = t
 	}
 }
 
-// StopOnDone makes the Network stop as with [Network.Stop], including the grace period, when the context passed to
-// [Network.Start] is done. Start returns nil in that case. Use it with a context that is done when the process is told
-// to exit, see [os/signal.NotifyContext].
+// StopOnDone stops the network gracefully when the context passed to [Network.Start] is done, as if [Network.Stop] was
+// called. Start then returns nil. It works well with [os/signal.NotifyContext].
 //
-// By default, communications are terminated right away, and Start returns the context error.
+// By default, a done context ends the session right away, and Start returns the context error.
 //
 // Node functions still get the values of the context, but not its deadline.
 func StopOnDone() NetworkOpt {
@@ -54,14 +60,14 @@ func StopOnDone() NetworkOpt {
 	}
 }
 
-// PreventCycles ensures the Network remains a Directed Acyclic Graph (DAG).
+// PreventCycles makes [Network.AddLink] return [ErrCyclesNotAllowed] for a link that would close a cycle.
 func PreventCycles() NetworkOpt {
 	return func(n *Network) {
 		n.preventCycles = true
 	}
 }
 
-// New creates a new [Network].
+// New creates an empty [Network].
 func New(opt ...NetworkOpt) *Network {
 	net := &Network{
 		mu:      &sync.RWMutex{},
@@ -75,14 +81,15 @@ func New(opt ...NetworkOpt) *Network {
 	return net
 }
 
-// Start runs the Network. It blocks until all the nodes are done, a Node fails or the Network is stopped.
+// Start runs the network, and blocks until all nodes are done, a node fails, or the network is stopped.
+// If the network is already running, Start waits for that session to end first.
 //
-// It returns
-//   - nil, if all the nodes are done or the Network is stopped with Stop.
-//   - the context error, if the provided context is done first, unless [StopOnDone] is set.
-//   - the Node error, if a Node fails.
+// It returns:
+//   - nil, if all nodes are done or the network was stopped with [Network.Stop]
+//   - the context error, if ctx is done first and [StopOnDone] is not set
+//   - the error of the node, if a node fails
 //
-// When the provided context is done, communications are terminated without a grace period, unless [StopOnDone] is set.
+// When ctx is done, the session ends right away, without a grace period, unless [StopOnDone] is set.
 func (n *Network) Start(ctx context.Context) error {
 	n.session.mu.Lock()
 	n.log.Debug("network is starting")
@@ -121,7 +128,7 @@ func (n *Network) Start(ctx context.Context) error {
 	return nil
 }
 
-// up runs all the nodes and waits for them.
+// up runs all nodes and waits for them.
 func (n *Network) up(r *run) error {
 	n.refreshNodes()
 
@@ -148,15 +155,17 @@ func (n *Network) up(r *run) error {
 	return err
 }
 
-// Stop signals the Network to cease all communications.
+// Stop ends the current session.
 //
-// Without a grace period, communications are terminated right away.
-// With a grace period (see StopGracetime), seed nodes are told to stop first, and data already in the Network
-// is processed. Communications are terminated if that takes longer than the grace period. Stop returns when
-// data is processed or the grace period is over, so a Node function should not wait for it.
+// By default, the session ends right away and data in progress is dropped. With [StopGracetime], seed nodes stop first,
+// and Stop waits until the remaining data is processed or the grace period runs out. Don't call it from a node function
+// then, use a new goroutine.
 //
-// If the Network has never been started, the next Start returns right away.
-// Stopping the Network after it has shut down has no effect.
+// Node functions can still be running when Stop returns. Wait for [Network.Start] to return before closing the resources
+// they use.
+//
+// If the network has never been started, the next Start returns right away. If the last session has already ended, Stop
+// does nothing.
 func (n *Network) Stop() error {
 	n.log.Debug("network is stopping", "grace", n.stopGracetime)
 
@@ -166,7 +175,7 @@ func (n *Network) Stop() error {
 	return nil
 }
 
-// Purge cleans up the Network by removing isolated Node(s) and removed Link(s).
+// Purge deletes the links removed with [Network.RemoveLink], then all nodes that have no links.
 func (n *Network) Purge() error {
 	// check if the session is in progress
 	n.session.mu.RLock()
@@ -201,7 +210,7 @@ func (n *Network) Purge() error {
 	return nil
 }
 
-// Uptime returns how long the Network has been running, or ran the last time.
+// Uptime returns how long the current session has been running, or how long the last one ran.
 func (n *Network) Uptime() time.Duration {
 	return n.session.duration()
 }

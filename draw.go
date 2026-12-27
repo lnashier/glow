@@ -30,10 +30,10 @@ const tmpl = `strict digraph {
     {{ end }}
 }`
 
-// escapeDOT makes a string safe to be used inside a quoted DOT string.
+// escapeDOT makes a string safe to use inside a quoted DOT string.
 var escapeDOT = strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace
 
-// DOT describes the Network.
+// DOT describes the network in the DOT format of Graphviz, with the uptime of nodes and the tally of links.
 func DOT(n *Network) ([]byte, error) {
 	t := template.New("tmpl")
 	t.Funcs(template.FuncMap{

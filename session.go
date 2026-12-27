@@ -6,12 +6,12 @@ import (
 	"time"
 )
 
-// session tracks a single run of the Network.
+// session tracks one run of the network.
 type session struct {
-	// mu is held for as long as the Network is running, so the Network can't be modified meanwhile.
+	// mu is held for as long as the network is running, so the network can't be changed meanwhile.
 	mu sync.RWMutex
 
-	// state guards the fields below, it is only held briefly.
+	// state guards the fields below. It is held only briefly.
 	state       sync.Mutex
 	uptime      uptime
 	run         *run // nil unless the Network is running
@@ -19,19 +19,19 @@ type session struct {
 	stopPending bool // set when the Network is stopped before it is started
 }
 
-// run holds the signals to end a running Network.
+// run holds the signals that end a running network.
 type run struct {
-	// ctx ends all the nodes right away.
+	// ctx ends all nodes right away.
 	ctx    context.Context
 	cancel context.CancelFunc
-	// seedCtx ends only the seed nodes, so that data already in the Network can be processed.
+	// seedCtx ends only the seed nodes, so that data already in the network can be processed.
 	seedCtx    context.Context
 	seedCancel context.CancelFunc
-	// stopped is set when the run is ended by Network.Stop.
+	// stopped is set when Network.Stop has ended the run.
 	stopped bool
 }
 
-// begin returns nil if the Network was asked to stop before it was started.
+// begin returns nil if the network was stopped before it was started.
 func (s *session) begin(ctx context.Context) *run {
 	s.state.Lock()
 	defer s.state.Unlock()
@@ -50,7 +50,7 @@ func (s *session) begin(ctx context.Context) *run {
 	return r
 }
 
-// end releases the run and returns true if it was ended by Network.Stop.
+// end releases the run and reports whether Network.Stop has ended it.
 func (s *session) end(r *run) bool {
 	s.state.Lock()
 	defer s.state.Unlock()
@@ -61,8 +61,7 @@ func (s *session) end(r *run) bool {
 	return r.stopped
 }
 
-// stop signals the current run to end within the grace period.
-// It returns nil if there is nothing to wait for.
+// stop tells the current run to end within the grace period. It returns nil if there is nothing to wait for.
 func (s *session) stop(grace time.Duration) *run {
 	s.state.Lock()
 	defer s.state.Unlock()
@@ -78,7 +77,7 @@ func (s *session) stop(grace time.Duration) *run {
 	return r
 }
 
-// stopRun is like stop, but it has no effect if the run has already ended.
+// stopRun is like stop, but does nothing if r has already ended.
 func (s *session) stopRun(r *run, grace time.Duration) {
 	s.state.Lock()
 	defer s.state.Unlock()
@@ -88,7 +87,7 @@ func (s *session) stopRun(r *run, grace time.Duration) {
 	}
 }
 
-// stop must be called with the state of the session locked.
+// stop ends the run within the grace period. The caller must hold the state lock of the session.
 func (r *run) stop(grace time.Duration) {
 	if r.stopped || r.ctx.Err() != nil {
 		// already ending
@@ -113,7 +112,7 @@ func (s *session) duration() time.Duration {
 	return s.uptime.duration()
 }
 
-// uptime is the time between start and stop, or until now if not stopped yet.
+// uptime is the time between start and stop, or until now if stop is not set.
 type uptime struct {
 	start time.Time
 	stop  time.Time

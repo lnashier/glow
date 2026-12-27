@@ -1,20 +1,6 @@
-# Metrics of pipelines
+# Metrics
 
-Status: implemented in package `pipe`.
-
-## Problem
-
-People running a pipeline in production ask three questions:
-
-1. Is it working, and how much?
-2. What fails, and how often?
-3. It is too slow, which step should be changed?
-
-`glow.Middleware` answers only a part of that, as it sees calls of the nodes. It doesn't know about retries and failed data
-points, reports each replica separately, and counts waiting for the next step as time spent in this one. So every step
-before a slow one looks slow too.
-
-## Usage
+`Pipeline.Stats` answers three questions about a running pipeline: is it working, what fails, and which step is slow.
 
 ```go
 for _, s := range p.Stats() {
@@ -22,61 +8,60 @@ for _, s := range p.Stats() {
 }
 ```
 
-`Stats` can be called at any time, also while the pipeline is running. There is nothing to turn on.
+Call it at any time. Metrics are always on, so there is nothing to set up.
 
 ## What is measured
 
-| Field      | Meaning                                                                    |
-|------------|----------------------------------------------------------------------------|
-| `Step`     | key of the step, see `pipe.Key`                                            |
-| `Replicas` | number of replicas, all the values below are for all of them together      |
-| `In`       | data points received                                                       |
-| `Out`      | data points emitted                                                        |
-| `Retries`  | calls made again after an error                                            |
-| `Failed`   | data points given up on, after all the retries                             |
-| `Busy`     | time in the function of the step                                           |
-| `Waiting`  | time waiting for the delay of a retry, or for the rate limit               |
-| `Blocked`  | time waiting for the next step to take the data                            |
-| `Idle`     | time waiting for data, or for the rest of the pipeline after it was done   |
+| Field      | Meaning                                                               |
+|------------|-----------------------------------------------------------------------|
+| `Step`     | Key of the step. Set it with `pipe.Key`.                              |
+| `Replicas` | Number of replicas. The values below are totals for all of them.      |
+| `In`       | Items received.                                                       |
+| `Out`      | Items emitted.                                                        |
+| `Retries`  | Calls repeated after an error.                                        |
+| `Failed`   | Items that still failed after all the retries.                        |
+| `Busy`     | Time spent in your function.                                          |
+| `Waiting`  | Time spent waiting for a retry delay or a rate limit.                 |
+| `Blocked`  | Time spent waiting for the next step to take an item.                 |
+| `Idle`     | Time spent waiting for input, or for the run to end.                  |
 
-At any moment of a run, a replica is doing exactly one of the four things that are timed. They always add up to the time of
-the run multiplied by the number of replicas, and time of a call that is still in progress is included. A call that hangs is
-visible as a step that is only busy.
+A replica is always doing exactly one of the last four, so they add up to the length of the run times the number of
+replicas. Calls in progress are included: a call that hangs shows up as a step that stays busy.
 
-## Finding the slow step
+## Find the slow step
 
-Look at where the time goes:
+| Mostly    | What it means                                          | What to do                                           |
+|-----------|--------------------------------------------------------|------------------------------------------------------|
+| `Busy`    | This is the slow step.                                 | Add replicas, or make the function faster.           |
+| `Waiting` | The rate limit or the retries hold it back.            | Raise the limit, or find out why calls fail.         |
+| `Blocked` | A later step is slow.                                  | Look further down.                                   |
+| `Idle`    | An earlier step is slow, or there isn't enough input.  | Look further up.                                     |
 
-| Mostly    | Meaning                                                       | What to do                                  |
-|-----------|---------------------------------------------------------------|---------------------------------------------|
-| `Busy`    | this is the slow step                                         | add replicas, or make the function faster   |
-| `Waiting` | held back by the rate limit, or by retries if there are many  | raise the limit, or find out why calls fail |
-| `Blocked` | a step after this one is slow                                 | look further down                           |
-| `Idle`    | a step before this one is slow, or there is not enough input  | look further up, or do nothing              |
+`Read` is the exception. Its function also waits for the input, such as a queue, and that time counts as `Busy`.
 
-`Read` is different. Its function is also the one waiting for input, such as a queue, so that time is `Busy`.
+## Export the values
 
-## Sending to a metrics system
-
-Values only grow, also over more than one run of the same pipeline. So they fit counters of Prometheus and similar systems,
-which calculate rates on their own. The standard library is enough for a start:
+Values never go down, and carry over from run to run, so they map directly to counters in Prometheus and similar systems. For
+a start, the standard library is enough:
 
 ```go
 expvar.Publish("orders", expvar.Func(func() any { return p.Stats() }))
 ```
 
-[The ingest example](../examples/ingest) serves them in the format of Prometheus.
+The [ingest example](../examples/ingest/README.md) serves them in the Prometheus format.
 
-## Decisions
+## Measure something else
 
-1. **Always on.** Metrics are needed most when something is already wrong, and that is too late to turn them on. The cost is
-   small next to passing data between steps.
-2. **Values are read, not pushed.** There is no interface to implement, and no dependency on a metrics library.
-3. **Per step, not per replica.** Replicas do the same work, so the difference between them is mostly noise.
-4. **Internal nodes are left out.** For example `TryMap` is made of three nodes, but it is one step.
+`Stats` has no distribution of call times, such as the 99th percentile. Measure it in your function, or use
+`glow.Middleware`, which wraps the function of every node and also suits tracing.
 
-## Left out
+Keep in mind that middleware works on nodes, not steps. Each replica is a node, `TryMap` adds two more, and the time it
+measures includes retries, delays and waiting for the next step.
 
-- **Distribution of call times**, such as the 99th percentile. Buckets depend on the service, so measure it in the function of
-  the step, or with `glow.Middleware`.
-- **Tracing.** Use `glow.Middleware`.
+## Design notes
+
+- **Metrics are always on** because you need them most when something is already wrong. In a benchmark of steps that do no
+  work, they added about 7%.
+- **You read the values; Glow doesn't push them.** That way there is no interface to implement, and no dependency on a metrics
+  library.
+- **Values are per step, not per replica.** Replicas do the same work, so the difference between them is mostly noise.

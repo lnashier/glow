@@ -11,16 +11,16 @@ import (
 	"github.com/lnashier/glow/typed"
 )
 
-// Stream is the data sent by a step. It is made by [Read], [Merge] or another Stream.
+// Stream is the output of a step. Use it to add the next steps.
 type Stream[T any] struct {
 	p    *Pipeline
 	step *step
 }
 
-// Read adds a step that produces data. The function is called once, and the step is done when it returns.
-// It should return when its context is done, or emit returns false.
+// Read adds a step that produces data. f is called once, and the step is done when f returns.
 //
-// With [Replicas], the function is called once for each replica, and data of all the replicas is sent.
+// f must return when emit returns false or its context is done, otherwise the pipeline can't stop. With [Replicas], f is
+// called once for each replica.
 func Read[T any](p *Pipeline, f func(ctx context.Context, emit Emit[T]) error, opt ...StepOpt) Stream[T] {
 	return Stream[T]{p, p.append("read", &step{
 		add: func(key string, m *meter, opt ...glow.NodeOpt) error {
@@ -37,7 +37,7 @@ func Read[T any](p *Pipeline, f func(ctx context.Context, emit Emit[T]) error, o
 	}, opt)}
 }
 
-// Merge joins streams of the same type. Data of the same Stream stays in order, there is no order between streams.
+// Merge joins streams of the same type. Items of one stream stay in order, but there is no order between streams.
 func Merge[T any](first Stream[T], more ...Stream[T]) Stream[T] {
 	p := first.p
 	upstream := []*step{first.step}
@@ -62,8 +62,9 @@ func Merge[T any](first Stream[T], more ...Stream[T]) Stream[T] {
 	}, nil, upstream...)}
 }
 
-// Map adds a step that emits zero or more data points, of any type, for every data point it receives.
-// An error ends the run, see [TryMap] and [Retry].
+// Map adds a step that emits zero or more items, of any type, for each item it receives.
+//
+// An error ends the run. Use [Retry] to try again, or [TryMap] to go on without the item.
 func (s Stream[T]) Map[Out any](f func(ctx context.Context, in T, emit Emit[Out]) error, opt ...StepOpt) Stream[Out] {
 	st := &step{callable: true}
 	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
@@ -93,13 +94,13 @@ func (s Stream[T]) Map[Out any](f func(ctx context.Context, in T, emit Emit[Out]
 	return Stream[Out]{s.p, s.p.append("map", st, opt, s.step)}
 }
 
-// TryMap is like [Stream.Map], but an error doesn't end the run. It returns two streams: data emitted by the function,
-// and data points for which the function returned an error, after all the retries. Both have to be used.
+// TryMap is like [Stream.Map], but an error doesn't end the run. It returns the items emitted by f, and the items for which f
+// still failed after all the retries. Both streams must be used.
 //
-// Data emitted for a failed data point is dropped, so data is sent only after the function returns.
-// Data points that are not done when the run is ended are in neither of the streams.
+// What f emits is sent only after it succeeds, and dropped if it fails. When the run ends early, items in progress are in
+// neither stream.
 //
-// It is not a method, as Go doesn't allow a method of Stream[T] to return Stream[Failed[T]].
+// TryMap is a function because Go doesn't allow a method of Stream[T] to return Stream[Failed[T]].
 func TryMap[T, Out any](s Stream[T], f func(ctx context.Context, in T, emit Emit[Out]) error, opt ...StepOpt) (Stream[Out], Stream[Failed[T]]) {
 	st := &step{callable: true}
 	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
@@ -142,7 +143,7 @@ func TryMap[T, Out any](s Stream[T], f func(ctx context.Context, in T, emit Emit
 	return Stream[Out]{p, ok}, Stream[Failed[T]]{p, failed}
 }
 
-// outcome of TryMap for one data point.
+// outcome is the result of TryMap for one item.
 type outcome[In, Out any] struct {
 	data   []Out
 	failed *Failed[In]
@@ -154,7 +155,7 @@ func emitAll[T any](data []T, emit Emit[T]) {
 	}
 }
 
-// Filter adds a step that keeps only the data points for which the function returns true.
+// Filter adds a step that keeps the items for which f returns true.
 func (s Stream[T]) Filter(f func(in T) bool, opt ...StepOpt) Stream[T] {
 	return Stream[T]{s.p, s.p.append("filter", &step{
 		add: func(key string, m *meter, opt ...glow.NodeOpt) error {
@@ -171,7 +172,7 @@ func (s Stream[T]) Filter(f func(in T) bool, opt ...StepOpt) Stream[T] {
 	}, opt, s.step)}
 }
 
-// Peek adds a step that observes the data without changing it, for example for logging.
+// Peek adds a step that calls f for each item and passes the item on, for example for logging.
 func (s Stream[T]) Peek(f func(in T), opt ...StepOpt) Stream[T] {
 	return Stream[T]{s.p, s.p.append("peek", &step{
 		add: func(key string, m *meter, opt ...glow.NodeOpt) error {
@@ -187,8 +188,9 @@ func (s Stream[T]) Peek(f func(in T), opt ...StepOpt) Stream[T] {
 	}, opt, s.step)}
 }
 
-// Capture adds a step that consumes the data, for example to store it. It ends the Stream.
-// An error ends the run, see [TryCapture] and [Retry].
+// Capture adds a step that consumes the items, for example to store them. It ends the stream.
+//
+// An error ends the run. Use [Retry] to try again, or [TryCapture] to go on without the item.
 func (s Stream[T]) Capture(f func(ctx context.Context, in T) error, opt ...StepOpt) {
 	st := &step{callable: true, terminal: true}
 	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
@@ -208,10 +210,10 @@ func (s Stream[T]) Capture(f func(ctx context.Context, in T) error, opt ...StepO
 	s.p.append("capture", st, opt, s.step)
 }
 
-// TryCapture is like [Stream.Capture], but an error doesn't end the run. It returns data points for which the function
-// returned an error, after all the retries.
+// TryCapture is like [Stream.Capture], but an error doesn't end the run. It returns the items for which f still failed after
+// all the retries.
 //
-// Data points that are not done when the run is ended are not returned.
+// When the run ends early, items in progress are not returned.
 func TryCapture[T any](s Stream[T], f func(ctx context.Context, in T) error, opt ...StepOpt) Stream[Failed[T]] {
 	st := &step{callable: true}
 	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
@@ -235,7 +237,8 @@ func TryCapture[T any](s Stream[T], f func(ctx context.Context, in T) error, opt
 	return Stream[Failed[T]]{s.p, s.p.append("capture", st, opt, s.step)}
 }
 
-// Collect adds a step that gathers all the data in the order it arrives. It ends the Stream.
+// Collect adds a step that gathers all items in the order they arrive. It ends the stream.
+// Items stay in memory until the run ends, so don't use it for endless input.
 func (s Stream[T]) Collect(opt ...StepOpt) *Result[[]T] {
 	var mu sync.Mutex
 	var data []T
@@ -263,7 +266,7 @@ func (s Stream[T]) Collect(opt ...StepOpt) *Result[[]T] {
 	return r
 }
 
-// Count adds a step that counts the data points. It ends the Stream.
+// Count adds a step that counts the items. It ends the stream.
 func (s Stream[T]) Count(opt ...StepOpt) *Result[int] {
 	var count atomic.Int64
 	r := &Result[int]{}
@@ -287,13 +290,13 @@ func (s Stream[T]) Count(opt ...StepOpt) *Result[int] {
 	return r
 }
 
-// Result is a value computed by the [Pipeline].
+// Result is a value computed by a run of the pipeline.
 type Result[T any] struct {
 	value atomic.Pointer[T]
 }
 
-// Value returns the result of the last run.
-// It returns the zero value if the Pipeline is still running, or the last run returned an error.
+// Value returns the result of the last run. It returns the zero value while the pipeline is running, and after a run that
+// returned an error.
 func (r *Result[T]) Value() T {
 	if v := r.value.Load(); v != nil {
 		return *v
@@ -308,8 +311,7 @@ func addNode[In, Out any](p *Pipeline, key string, m *meter, f func(context.Cont
 	}, opt)
 }
 
-// addTryNode is like addNode, but the function has to measure emits on its own,
-// as it also emits data points that have failed.
+// addTryNode is like addNode, but f measures its emits itself, because it also emits failed items.
 func addTryNode[In, Out any](p *Pipeline, key string, m *meter, f func(context.Context, In, Emit[Out]) error, opt []glow.NodeOpt) error {
 	turn := make(turn, 1)
 	_, err := typed.AddNode(p.net, key, func(ctx context.Context, in In, emit Emit[Out]) error {
@@ -330,12 +332,12 @@ func addSink[In any](p *Pipeline, key string, m *meter, f func(context.Context, 
 	return err
 }
 
-// turn makes sure that the function of a Node is called for one data point at a time.
-// The Network calls it concurrently when the Node has more than one ingress Link.
-// It is a channel, not a mutex, so that pipelines can be tested with simulated time, see [testing/synctest].
+// turn makes sure that the function of a node is called for one item at a time.
+// The network calls it concurrently when the node has more than one incoming link.
+// It is a channel, not a mutex, so that pipelines work with simulated time, see [testing/synctest].
 type turn chan struct{}
 
-// take waits for the turn and calls the function. Steps never form a loop, so the turn always comes.
+// take waits for the turn and calls f. Steps never form a cycle, so the turn always comes.
 func (t turn) take(ctx context.Context, key string, m *meter, f func() error) error {
 	select {
 	case t <- struct{}{}:
@@ -357,7 +359,7 @@ func (t turn) take(ctx context.Context, key string, m *meter, f func() error) er
 	return wrap(key, err)
 }
 
-// wrap adds the key of the failed Node to the error.
+// wrap adds the key of the failed node to the error.
 func wrap(key string, err error) error {
 	if err == nil {
 		return nil

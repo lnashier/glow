@@ -1,7 +1,7 @@
 ### Enrich Orders
 
-Reads orders from a file, adds customer details from an API, and writes them to another file. It shows how to use
-[pipe](../../pipe) in a service:
+Reads orders from a file, adds customer details from an API, and writes them to another file. It shows how
+[pipe](https://pkg.go.dev/github.com/lnashier/glow/pipe) handles an unreliable API:
 
 - The API is called for 8 orders at a time, and no more than 20 times in 50ms.
 - The API is unreliable and limits the number of requests, so calls are retried with a growing delay.

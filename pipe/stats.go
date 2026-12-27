@@ -5,27 +5,27 @@ import (
 	"time"
 )
 
-// StepStats tells what a step has done so far, all of its replicas together.
+// StepStats reports what a step has done. Values are totals for all replicas and all runs.
 //
-// While the Pipeline is running, each replica is either idle, busy, waiting or blocked. The step that is mostly busy or
-// waiting is the one that slows the Pipeline down. Steps before it are mostly blocked, and steps after it are idle.
+// A replica is always idle, busy, waiting or blocked while the pipeline runs. The step that is mostly busy or waiting is the
+// slow one. Steps before it are mostly blocked, and steps after it are mostly idle.
 type StepStats struct {
 	Step     string // key of the step, see [Key]
 	Replicas int
 
-	In      int // data points received
-	Out     int // data points emitted
-	Retries int // calls made again after an error, see [Retry]
-	Failed  int // data points for which the function returned an error, after all the retries
+	In      int // items received
+	Out     int // items emitted
+	Retries int // calls repeated after an error, see [Retry]
+	Failed  int // items that still failed after all the retries
 
-	Idle    time.Duration // waiting for data, or for the other steps to finish
-	Busy    time.Duration // in the function of the step, for Read it includes waiting for the input
-	Waiting time.Duration // waiting for the delay of a retry, or for the rate limit
-	Blocked time.Duration // waiting for the next steps to take the data
+	Idle    time.Duration // waiting for input, or for the run to end
+	Busy    time.Duration // in the function of the step; for Read, this includes waiting for the input
+	Waiting time.Duration // waiting for a retry delay or a rate limit
+	Blocked time.Duration // waiting for the next step to take an item
 }
 
-// Stats returns what each step has done so far, in the order the steps were added.
-// It can be called at any time, also while the Pipeline is running. Values are kept between runs, so they only grow.
+// Stats reports what each step has done, in the order the steps were added.
+// It is safe to call at any time, also while the pipeline is running. Values never go down.
 func (p *Pipeline) Stats() []StepStats {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -44,7 +44,7 @@ func (p *Pipeline) Stats() []StepStats {
 	return all
 }
 
-// activity is what a Node is doing.
+// activity is what a node is doing.
 type activity int
 
 const (
@@ -56,7 +56,7 @@ const (
 	activities // number of the above
 )
 
-// meter measures a single Node. A nil meter does nothing.
+// meter measures one node. A nil meter does nothing.
 type meter struct {
 	mu       sync.Mutex // held only briefly
 	now      activity
@@ -67,22 +67,22 @@ type meter struct {
 	in, out, retries, failed int
 }
 
-// epoch is where the clock starts, only the difference between two readings matters.
+// epoch is where the clock starts. Only the difference between two readings matters.
 var epoch = time.Now()
 
-// clock is faster than time.Now, as it doesn't read the wall clock.
+// clock is faster than time.Now, because it doesn't read the wall clock.
 func clock() time.Duration {
 	return time.Since(epoch)
 }
 
-// switchTo must be called with the lock held.
+// switchTo records the time of the current activity and starts a new one. The caller must hold the lock.
 func (m *meter) switchTo(a activity) {
 	t := clock()
 	m.times[m.now] += t - m.since
 	m.now, m.since = a, t
 }
 
-// set changes what the Node is doing now.
+// set changes what the node is doing.
 func (m *meter) set(a activity) {
 	if m == nil {
 		return
@@ -92,7 +92,7 @@ func (m *meter) set(a activity) {
 	m.switchTo(a)
 }
 
-// received counts a data point, the Node is busy with it from now on.
+// received counts an item. The node is busy with it from now on.
 func (m *meter) received() {
 	if m == nil {
 		return
@@ -121,8 +121,7 @@ func (m *meter) gaveUp() {
 	m.failed++
 }
 
-// emit counts n data points sent by the given function.
-// The Node is blocked as long as any emit is in progress.
+// emit calls send and counts n items. The node is blocked as long as any emit is in progress.
 func (m *meter) emit(n int, send func()) {
 	if m == nil {
 		send()
@@ -163,7 +162,7 @@ func (m *meter) addTo(s *StepStats) {
 	s.Blocked += m.times[blocked]
 }
 
-// metered returns emit that is measured.
+// metered returns an emit that is measured.
 func metered[T any](m *meter, emit Emit[T]) Emit[T] {
 	if m == nil {
 		return emit

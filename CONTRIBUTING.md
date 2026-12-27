@@ -30,7 +30,8 @@ When contributing code, please follow these guidelines:
    Run `go test -race ./...` and `./examples/run.sh` before opening a pull request.
 
 5. **Documentation**: Update any relevant documentation, including code comments, README files, and user guides, to
-   reflect your changes.
+   reflect your changes. Write plainly and address the reader as "you". Start code comments with what the function does,
+   then add what the caller needs to know.
 
 6. **Commit Messages**: Write clear and descriptive commit messages that explain the purpose of each change. This helps
    other contributors understand your contributions and facilitates future maintenance.

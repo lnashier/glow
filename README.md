@@ -1,69 +1,138 @@
-# 🌟Computational Framework
+# Glow
 
 [![GoDoc](https://pkg.go.dev/badge/github.com/lnashier/glow)](https://pkg.go.dev/github.com/lnashier/glow)
 [![CI](https://github.com/lnashier/glow/actions/workflows/ci.yml/badge.svg)](https://github.com/lnashier/glow/actions/workflows/ci.yml)
 [![Go Report Card](https://goreportcard.com/badge/github.com/lnashier/glow)](https://goreportcard.com/report/github.com/lnashier/glow)
 
-The `glow` is an idiomatic general purpose computational framework.
+Glow is a Go library for building data pipelines that run inside your program. You write the functions; Glow runs them
+concurrently, passes data between them, and handles retries, rate limits, batching and shutdown.
 
-## Installation
+```go
+p := pipe.New(glow.StopOnDone(), glow.StopGracetime(10*time.Second))
 
-Simply add the following import to your code, and then `go [build|run|test]` will automatically fetch the necessary
-dependencies:
+orders := pipe.Read(p, receiveOrders)
+priced, failed := pipe.TryMap(orders, fetchPrice,
+	pipe.Replicas(8),           // 8 calls at a time
+	pipe.Rate(50, time.Second), // at most 50 calls per second
+	pipe.Retry(5, pipe.Exponential(100*time.Millisecond, 10*time.Second)),
+)
+pipe.Batch(priced, 100, time.Second).Capture(insertAll)
+failed.Capture(reject)
 
+err := p.Run(ctx)
 ```
-import "github.com/lnashier/glow"
+
+## Where Glow shines
+
+- **Queue to database services.** Read messages, call a slow or rate-limited API, write in batches, and finish the work in
+  progress before exiting.
+- **Imports and exports.** Process a large file or table without loading it into memory, and collect the bad rows instead
+  of stopping at the first one.
+- **Work that branches.** Send the same data to several steps, merge the results, and let the compiler check that the types
+  fit.
+- **Finding the slow part.** Every step reports how long it was busy, waiting, blocked or idle.
+
+Glow is not a good fit for:
+
+- **Work spread over several machines.** Glow runs in one process. Use a message queue or a workflow engine between
+  processes.
+- **State that must survive a crash.** Glow keeps data in memory only. Read from a source that can deliver an item again, as
+  the [ingest example](examples/ingest/README.md) does.
+- **Tight loops over data in memory.** Passing an item to the next step costs up to a microsecond. A plain `for` loop is
+  much faster when the work itself takes less than that.
+
+## Install
+
+```shell
+go get github.com/lnashier/glow
 ```
 
-Go 1.27 or later is required.
+Glow requires Go 1.27 or later, because typed pipelines rely on generic methods. Its only dependency is
+`golang.org/x/sync`.
 
-## Examples
+## Quick start
 
-[Examples](examples)
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"strings"
+
+	"github.com/lnashier/glow/pipe"
+)
+
+func main() {
+	p := pipe.New()
+
+	words := pipe.Read(p, func(_ context.Context, emit pipe.Emit[string]) error {
+		for _, line := range []string{"a bb", "ccc dd e"} {
+			if !emit(line) {
+				return nil // the pipeline is stopping
+			}
+		}
+		return nil
+	}).Map(func(_ context.Context, line string, emit pipe.Emit[string]) error {
+		for word := range strings.FieldsSeq(line) {
+			emit(word)
+		}
+		return nil
+	}, pipe.Replicas(4)) // process 4 lines at a time
+
+	// Use a stream twice to send its data to two steps.
+	total := words.Count()
+	long := words.Filter(func(word string) bool { return len(word) > 1 }).Count()
+
+	if err := p.Run(context.Background()); err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(total.Value(), long.Value()) // 5 3
+}
+```
+
+`Run` blocks until all the input is processed, a step fails, or the pipeline is stopped. Mistakes made while building the
+pipeline, such as a stream that goes nowhere, are returned by `Run` before any data is read.
+
+## Choose a package
+
+| Package          | Use it for                                                                         |
+|------------------|------------------------------------------------------------------------------------|
+| [`pipe`][pipe]   | Pipelines. Start here.                                                             |
+| [`typed`][typed] | Networks that are not pipelines, such as ones with cycles, with type-safe nodes.   |
+| `glow`           | The engine under both. Use it directly to build your own abstractions.             |
+| `flow`           | Deprecated. See [how to migrate](docs/migrating-from-flow.md).                     |
+
+[pipe]: https://pkg.go.dev/github.com/lnashier/glow/pipe
+[typed]: https://pkg.go.dev/github.com/lnashier/glow/typed
 
 ## Pipelines
 
-Package [pipe](pipe) builds type-safe pipelines. Each step returns a Stream of its own type, so steps that don't fit
-together don't compile.
+A pipeline is made of steps. Each step returns a `Stream` of its output type, so steps that don't fit together don't
+compile.
 
-```go
-p := pipe.New()
+| Step                            | What it does                                                               |
+|---------------------------------|----------------------------------------------------------------------------|
+| `Read`                          | Produces data.                                                             |
+| `Map`, `TryMap`                 | Turns each item into zero or more items of any type.                       |
+| `Filter`                        | Keeps the items that match.                                                |
+| `Peek`                          | Looks at the items without changing them.                                  |
+| `Batch`, `BatchBy`              | Groups items.                                                              |
+| `Merge`                         | Joins streams of the same type.                                            |
+| `Capture`, `TryCapture`         | Consumes the items.                                                        |
+| `Collect`, `Count`              | Returns all the items, or their number, after the run.                     |
 
-words := pipe.Read(p, func(ctx context.Context, emit pipe.Emit[string]) error {
-	for _, line := range []string{"a bb", "ccc dd e"} {
-		if !emit(line) {
-			return nil // told to stop
-		}
-	}
-	return nil
-}).Map(func(ctx context.Context, line string, emit pipe.Emit[string]) error {
-	for word := range strings.FieldsSeq(line) {
-		emit(word)
-	}
-	return nil
-}, pipe.Replicas(4)) // four lines at a time
+A step processes one item at a time and keeps the order. `Replicas(n)` processes up to `n` items at a time, and the order is
+lost.
 
-// A Stream can be used more than once
-total := words.Count()
-long := words.Filter(func(word string) bool { return len(word) > 1 }).Collect()
+### Handle errors
 
-if err := p.Run(context.Background()); err != nil {
-	return err
-}
-fmt.Println(total.Value(), long.Value())
-```
-
-The function of a step is called for one data point at a time. A step with `Replicas(n)` processes up to `n` data points
-at the same time. Data is shared between the replicas, so there is no need to set Distributor Mode.
-
-### Errors
-
-By default, an error returned by a step ends the run. `Retry` calls the function again, and `TryMap` and `TryCapture`
-return the data that could not be processed as another Stream:
+By default, an error ends the run. `Retry` tries again, `Permanent` marks an error that is not worth retrying, and `TryMap`
+and `TryCapture` return failed items as a stream:
 
 ```go
 enriched, failed := pipe.TryMap(orders, enrich,
-	pipe.Replicas(8),
 	pipe.Retry(5, pipe.Exponential(100*time.Millisecond, 10*time.Second)),
 )
 enriched.Capture(store)
@@ -72,47 +141,32 @@ failed.Capture(func(ctx context.Context, f pipe.Failed[Order]) error {
 })
 ```
 
-Errors wrapped with `pipe.Permanent` are not retried. See [error handling](docs/error-handling.md) for details, and
-[an example](examples/enrich) with an unreliable API.
+See the [error handling guide](docs/error-handling.md).
 
-### Batches
+### Batch
 
-`Batch` groups data, for example to store many rows with one call. A batch is sent when it is full, when its first data
-point has waited long enough, or when there is no more input:
+`Batch` sends a batch when it is full, when its first item has waited long enough, or when the input ends:
 
 ```go
 pipe.Batch(rows, 100, time.Second).Capture(insertAll)
 ```
 
-`BatchBy` makes a separate batch for each key, for example for each customer. See [batching](docs/batching.md) for
-details.
+`BatchBy` fills a separate batch for each key, such as a customer or a table. See the [batching guide](docs/batching.md).
 
-### Rate Limits
+### Limit the rate
 
-`Rate` limits the calls of a step, together for all of its replicas and retries:
+`Rate` limits the calls of a step, counting all of its replicas and retries:
 
 ```go
 ids.Map(getCustomer, pipe.Replicas(8), pipe.Rate(50, time.Second))
 ```
 
-The same option can be used for more than one step to share the limit. See [rate limiting](docs/rate-limiting.md) for
-details.
+Pass the same option to several steps to share one limit. See the [rate limiting guide](docs/rate-limiting.md).
 
-### Metrics
+### Stop gracefully
 
-`Stats` tells what each step has done so far, also while the pipeline is running. It shows which step is slow:
-
-```go
-for _, s := range p.Stats() {
-	fmt.Println(s.Step, s.In, s.Out, s.Retries, s.Failed, s.Busy, s.Blocked)
-}
-```
-
-See [metrics](docs/metrics.md) for details.
-
-### Services
-
-With `StopOnDone`, a pipeline stops reading and finishes the data in progress when the process is told to exit:
+With `StopOnDone` and `StopGracetime`, a pipeline stops reading when its context is done, then finishes the items in
+progress:
 
 ```go
 p := pipe.New(glow.StopOnDone(), glow.StopGracetime(10*time.Second))
@@ -123,41 +177,67 @@ defer cancel()
 err := p.Run(ctx) // nil after a signal
 ```
 
-See [an example of a service](examples/ingest) that reads from a queue, stores batches, and recovers from failures.
+Without these options, a done context ends the run right away, and `Run` returns the context error. `p.Stop()` stops the
+pipeline from code.
 
-### Testing
+### Measure
 
-Pipelines work with the simulated time of `testing/synctest`, so delays, batches and rate limits can be tested without
-waiting.
+`Stats` reports what each step has done, also while the pipeline is running:
 
-Use the Network directly for anything that is not a pipeline, such as cycles.
+```go
+for _, s := range p.Stats() {
+	fmt.Println(s.Step, s.In, s.Out, s.Retries, s.Failed, s.Busy, s.Blocked)
+}
+```
 
-Package `flow` is deprecated, see [how to migrate](docs/migrating-from-flow.md).
+A step that is mostly busy or waiting is the slow one. See the [metrics guide](docs/metrics.md).
 
-## Typed Nodes
+### Test
 
-Package [typed](typed) adds type-safe Nodes. Node Functions receive and emit their own types, and connecting Nodes of
-different types doesn't compile.
+Pipelines work with [`testing/synctest`](https://pkg.go.dev/testing/synctest), so tests of delays, batches and rate limits
+don't have to wait.
+
+### Draw
+
+`p.Draw("network.gv")` saves the pipeline in the DOT format of [Graphviz](https://graphviz.org). Draw it again after a run to
+see how much data has passed between the steps.
+
+## Things to know
+
+- **Check what `emit` returns.** It returns false when the pipeline is stopping. A `Read` function that ignores both `emit`
+  and its context keeps `Run` from returning, even after the grace period.
+- **Don't emit after your function has returned.** Wait for the goroutines you start. A late `emit` can panic.
+- **Don't change shared data.** Every step that uses a stream receives the same values, not copies. Copy a slice, map or
+  pointer before changing it, including the slices made by `Batch`.
+- **The slowest branch sets the pace.** When two steps use the same stream, the faster one waits for the slower one.
+- **Close resources after `Run` returns, not after `Stop` returns.** Functions can still be running when `Stop` returns.
+- **Allow enough grace time.** When the grace period runs out, items in progress are dropped, and `Run` still returns nil.
+- **Don't use `Collect` in a service.** It keeps every item in memory until the run ends.
+
+## Networks
+
+Underneath, a pipeline is a network of nodes connected by links. Build one yourself when you need something that is not a
+pipeline: cycles, sharing work between different kinds of nodes, or links that you add and pause by hand.
+
+Package `typed` checks at compile time that connected nodes agree on the type:
 
 ```go
 net := glow.New()
 
-words, err := typed.AddSource(net, "words", func(ctx context.Context, emit typed.Emit[string]) error {
+words, err := typed.AddSource(net, "words", func(_ context.Context, emit typed.Emit[string]) error {
 	for _, word := range []string{"a", "bb", "ccc"} {
 		if !emit(word) {
-			return nil // told to stop
+			return nil
 		}
 	}
 	return nil
 })
 // handle err
-
-lens, err := typed.AddFunc(net, "lens", func(ctx context.Context, word string) (int, error) {
+lens, err := typed.AddFunc(net, "lens", func(_ context.Context, word string) (int, error) {
 	return len(word), nil
 })
 // handle err
-
-show, err := typed.AddSink(net, "show", func(ctx context.Context, n int) error {
+show, err := typed.AddSink(net, "show", func(_ context.Context, n int) error {
 	fmt.Println(n)
 	return nil
 })
@@ -171,133 +251,71 @@ err = typed.Connect(net, lens, show)
 err = net.Start(context.Background())
 ```
 
-Typed Nodes are regular Nodes, so everything below applies to them too.
+See the [typed nodes guide](docs/typed-api.md).
 
-## Node Function
+### Nodes
 
-Node Function is the basic unit in the `glow` that processes the data.
+The links of a node decide its role:
 
-### Basic Function
+| Role     | Incoming links | Outgoing links | Behavior                                                                           |
+|----------|----------------|----------------|------------------------------------------------------------------------------------|
+| Seed     | no             | yes            | Produces data.                                                                     |
+| Transit  | yes            | yes            | Processes data and passes it on.                                                   |
+| Terminal | yes            | no             | Consumes data.                                                                     |
+| Isolated | no             | no             | `Start` returns `ErrIsolatedNodeFound`, unless `IgnoreIsolatedNodes` is set.       |
 
-Basic Node Function (`BasicFunc`) allows a Node to operate in "push-pull" mode. The Network pushes data to BasicFunc,
-and it waits for the function to return with output data, which is then forwarded to connected Node(s).
+Each node has one function, in one of three forms:
 
-```
-func(ctx context.Context, data any) (any, error)
-```
+| Form         | Called                | Use it to                                                                       |
+|--------------|-----------------------|---------------------------------------------------------------------------------|
+| `BasicFunc`  | for each item         | Return exactly one item. Returning nil sends nil, it doesn't skip the item.     |
+| `EmitFunc`   | for each item         | Emit zero or more items.                                                        |
+| `StreamFunc` | once, reads all items | Keep state between items, act on time, or emit when the input ends.             |
 
-### Emit Function
+On a seed node, an `EmitFunc` is called once, and a `BasicFunc` is called until it returns `ErrSeedingDone`.
 
-Emit Node Function (`EmitFunc`) allows a Node to operate in "push-push" mode. The Network pushes data to EmitFunc, and
-the function emits zero or more data points back to the Network through the supplied callback emit function. Eventually,
-it returns control back to the Network.
+A function is called one at a time for each incoming link, and concurrently for different links. With more than one incoming
+link, it must be safe for concurrent use.
 
-```
-func(ctx context.Context, data any, emit func(any)) error
-```
+A node sends every item to all of its outgoing links. With `Distributor`, each item goes to only one of them, whichever is
+ready first.
 
-### Stream Function
+### Links
 
-Stream Node Function (`StreamFunc`) is called once, and reads all the data coming to the Node on its own. It can keep
-data between data points, act on time, and emit when there is no more data. Use it for batching, windows or totals.
+`Size(n)` gives a link a buffer of `n` items. All the outgoing links of a distributor share one buffer, with the size set by
+the first link.
 
-```
-func(ctx context.Context, in <-chan any, emit func(any)) error
-```
+`PauseLink` and `RemoveLink` turn a link off for the next session. A running network can't be changed: these calls, and the
+ones that add nodes and links, wait for the session to end. Calling them from a node function blocks forever.
 
-### Concurrency
+`PreventCycles` makes `AddLink` return `ErrCyclesNotAllowed` when a link would close a cycle.
 
-A Node Function is called one at a time for the data coming over the same Link. Calls for different ingress Links run
-concurrently, so the function of a Node with more than one ingress Link must be safe for concurrent use.
+### Sessions
 
-## Node
+A session is one run of the network. `Start` blocks until it ends:
 
-A Node is an abstraction over `Node Function` that forms connections among Node Functions, enabling the flow of data
-through the `glow` Network.
-
-### Isolated Node
-
-A Node with no links is considered an isolated-node.
-
-### Seed Node
-
-A Node with only egress links is considered a seed-node.
-
-### Transit Node
-
-A Node with both egress and ingress links is considered a transit-node.
-
-### Terminal Node
-
-A Node with only ingress links is considered a terminal-node.
-
-## Link
-
-A Link represents a connection between two Nodes, facilitating data flow from one Node to another.
-
-### Paused Link
-
-A Paused Link temporarily stops the flow of data between Nodes without removing the Link itself from the Network.
-A Node stays idle when all of its ingress Links are paused.
-
-### Removed Link
-
-A Removed Link permanently disconnects two Nodes, ceasing all data flow through that Link. The Network may be purged to
-physically remove such links.
-
-## Mode
-
-### Broadcaster Mode
-
-In Broadcaster Mode, a Node broadcasts all incoming data to all its outgoing links, ensuring that all downstream Nodes
-receive the same data.
-
-### Distributor Mode
-
-In Distributor Mode, a Node distributes incoming data among its outgoing links, balancing the data load across multiple
-downstream Nodes.
-
-## Session
-
-A Session represents a single instance of data processing within the Network. It tracks the state and progress of data
-as it moves through the Nodes and Links.
-
-### Ending a Session
-
-`Start` blocks until the Session ends:
-
-| Session ends when                     | `Start` returns                               |
+| The session ends when                 | `Start` returns                               |
 |---------------------------------------|-----------------------------------------------|
-| all Nodes are done                    | `nil`                                         |
+| all nodes are done                    | `nil`                                         |
 | `Stop` is called                      | `nil`                                         |
 | the context passed to `Start` is done | the context error, or `nil` with `StopOnDone` |
-| a Node fails                          | the Node error                                |
+| a node fails                          | the error of the node                         |
 
-By default, `Stop` terminates all communications right away. With `StopGracetime`, seed-nodes are told to stop first
-through their context, and data already in the Network is processed. If that takes longer than the grace period,
-communications are terminated. A Network with cycles usually takes the whole grace period, as data keeps going around.
+`Stop` ends the session right away. With `StopGracetime`, seed nodes stop first, and the data already in the network is
+processed until the grace period runs out. A network with a cycle doesn't end on its own, and usually takes the whole grace
+period to stop.
 
-With `StopOnDone`, the context passed to `Start` does the same as `Stop` when it is done, including the grace period.
+A node leaves the session by returning `ErrNodeGoingAway`. Data sent to it afterwards goes to the other nodes of the same
+distributor, or is dropped. The node is back in the next session.
 
-If `Stop` is called before the Network has ever been started, the next `Start` returns right away.
+### Logs and tracing
 
-### Node Going Away
+These options work with both `glow.New` and `pipe.New`:
 
-A Node can leave the Session by returning `ErrNodeGoingAway`. Data still sent to it is dropped, or taken over by the
-other Nodes if the sender is in Distributor Mode. The Node is back in the next Session.
-
-## Observability
-
-These options work for `glow.New` and `pipe.New`.
-
-### Logs
-
-`Logger` sends logs to a `slog.Logger`. Nodes starting and stopping are logged with the debug level. Data is logged with
-a lower one, `glow.LevelData`, so it doesn't get into the logs by accident. `Verbose` prints everything to stdout.
-
-### Metrics and Tracing
-
-Pipelines have [their own metrics](#metrics). For anything else, `Middleware` wraps the function of every Node:
+- `Logger` sends logs to a `slog.Logger`. Nodes starting and stopping are logged at the debug level. Data is logged at
+  `glow.LevelData`, which is lower, so it doesn't end up in the logs by accident.
+- `Verbose` prints everything to stdout, including the data.
+- `Middleware` wraps the function of every node, for tracing or for measuring what `Stats` doesn't cover:
 
 ```go
 net := glow.New(glow.Middleware(func(node string, next glow.NodeFunc) glow.NodeFunc {
@@ -310,16 +328,17 @@ net := glow.New(glow.Middleware(func(node string, next glow.NodeFunc) glow.NodeF
 }))
 ```
 
-`Link.Tally` tells how much data has passed over a Link, and can be read while the Network is running.
+## Examples
 
-## Integrity Checks
+- [ingest](examples/ingest/README.md): a service that reads from a queue, stores batches, and recovers from failures
+- [enrich](examples/enrich/README.md): an import that calls an unreliable API and sets failed orders aside
+- [All examples](examples/README.md)
 
-### Avoid Cycles
+## Compatibility
 
-This check ensures that the Network remains a Directed Acyclic Graph (DAG), preventing any circular dependencies or
-infinite loops.
+Glow follows semantic versioning. Until v1.0, a minor release can change the API; the [changelog](CHANGELOG.md) lists what
+to look for before upgrading.
 
-### Ignore Isolated Nodes
+## Contributing
 
-This option allows the Network to continue operating even when there are isolated Nodes, which have no incoming or
-outgoing links.
+Bug reports, ideas and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).

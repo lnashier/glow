@@ -1,6 +1,7 @@
 package glow
 
-// checkCycle returns true if a new Link would make a cycle. Removed links are ignored. Network must be locked by the caller.
+// checkCycle reports whether a new link would close a cycle. It ignores removed links.
+// The caller must hold the lock of the network.
 func (n *Network) checkCycle(from, to string) bool {
 	if from == to {
 		return true

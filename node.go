@@ -10,36 +10,23 @@ import (
 	"time"
 )
 
-// Node represents a node within the [Network].
+// Node runs a function on the data it receives. Its links decide its role:
+//   - A seed node has only outgoing links. It produces data.
+//   - A transit node has both. It processes data and passes it on.
+//   - A terminal node has only incoming links. It consumes data.
+//   - An isolated node has no links, see [IgnoreIsolatedNodes].
 //
-// Node types:
-//   - With no Links, Node is considered an isolated-node.
-//   - With only egress Links, Node is considered a seed-node.
-//   - With only ingress Links, Node is considered a terminal-node.
-//   - With both egress and ingress Links, Node is considered a transit-node.
+// A node has exactly one function: [BasicFunc], [EmitFunc] or [StreamFunc].
 //
-// Node operating modes:
-//   - By default, a Node operates in broadcaster mode unless the distributor flag is set.
-//     In broadcaster mode, Node broadcasts all incoming data to all outgoing links.
-//     When the distributor flag is enabled, a Node distributes incoming data among its outgoing links.
-//     Distributor mode is not functional for isolated and terminal nodes.
-//   - By default, a Node operates in "push-pull" mode: the Network pushes data to BasicFunc,
-//     and it waits for BasicFunc to return with output data, which is then forwarded to connected Node(s).
-//     This behavior can be changed to "push-push" by setting the EmitFunc for the Node.
-//     When EmitFunc is set, the Network pushes data to EmitFunc, and it emits zero or more data points back
-//     to the Network through the supplied callback emit function.
-//   - When StreamFunc is set, the function is called once and reads incoming data on its own.
+// By default, a node sends every item to all of its outgoing links. With [Distributor], each item goes to one of them.
 //
-// Concurrency:
-//   - The Node function is called one at a time for the data coming over the same Link, in the order it was sent.
-//   - Calls for different ingress links run concurrently. The function of a Node with more than one ingress Link
-//     must be safe for concurrent use.
+// BasicFunc and EmitFunc are called one at a time for each incoming link, in the order the data was sent. Calls for
+// different links run concurrently, so the function of a node with more than one incoming link must be safe for
+// concurrent use.
 //
-// Node going away:
-//   - A Node can leave the running session by returning ErrNodeGoingAway from its function.
-//     The function is not called for any more incoming data, and outgoing links are closed.
-//     Data still sent to the Node is taken over by other nodes when the sender is a distributor,
-//     and dropped when there is no other Node to receive it. The Node is back in the next session.
+// A node leaves the session when its function returns [ErrNodeGoingAway]. The function is not called again, and the
+// outgoing links are closed. Data still sent to the node goes to the other nodes of the same distributor, or is dropped.
+// The node is back in the next session.
 type Node struct {
 	key         string
 	f           func(context.Context, any) (any, error)
@@ -78,13 +65,15 @@ func (s *nodeSession) times() uptime {
 	return s.uptime
 }
 
+// NodeOpt configures a [Node].
 type NodeOpt func(*Node)
 
+// Key returns the unique key of the node.
 func (n *Node) Key() string {
 	return n.key
 }
 
-// Uptime returns how long the Node has been running, or ran the last time.
+// Uptime returns how long the node has been running in the current session, or how long it ran in the last one.
 func (n *Node) Uptime() time.Duration {
 	up := n.session.times()
 	return up.duration()
@@ -96,62 +85,68 @@ func (n *Node) apply(opt ...NodeOpt) {
 	}
 }
 
-// KeyFunc sets function to generate unique keys for the Node.
+// KeyFunc sets the key of the node to the result of f.
 func KeyFunc(f func() string) NodeOpt {
 	return func(n *Node) {
 		n.key = f()
 	}
 }
 
-// Key sets the key for the Node.
+// Key sets the key of the node. It must be unique in the network.
 func Key(k string) NodeOpt {
 	return func(n *Node) {
 		n.key = k
 	}
 }
 
-// Distributor enables a Node to distribute incoming data among its outgoing links.
+// Distributor makes the node send each item to only one of its outgoing links, whichever is ready first.
+// By default, every item goes to all of them.
 func Distributor() NodeOpt {
 	return func(n *Node) {
 		n.distributor = true
 	}
 }
 
-// BasicFunc is responsible for processing incoming data on the Node.
-// Output from the Node is forwarded to downstream connected Node(s).
+// BasicFunc sets a function that returns one item for each item it receives.
+// A nil result is sent as nil, it doesn't skip the item. Use [EmitFunc] to skip items.
+//
+// On a seed node, f is called with nil data again and again until it returns [ErrSeedingDone].
+// On a terminal node, the result is ignored.
 func BasicFunc(f func(ctx context.Context, data any) (any, error)) NodeOpt {
 	return func(n *Node) {
 		n.f = f
 	}
 }
 
-// EmitFunc handles processing incoming data on the Node.
-// It provides a callback where output data can be optionally emitted.
-// Emitted data is forwarded to downstream connected Node(s).
+// EmitFunc sets a function that emits zero or more items for each item it receives.
+//
+// On a seed node, f is called once, with nil data, and the node is done when it returns. It should return when its
+// context is done.
+//
+// Don't call emit after f has returned. Wait for the goroutines that f has started.
 func EmitFunc(f func(ctx context.Context, data any, emit func(any)) error) NodeOpt {
 	return func(n *Node) {
 		n.ef = f
 	}
 }
 
-// StreamFunc processes all the data coming to the Node in a single call. It is for functions that depend on more than one
-// data point or on time, such as batching.
+// StreamFunc sets a function that is called once and reads the data itself. Use it to keep state between items, to act on
+// time, or to emit when the input ends, as batching does.
 //
-// Data of all ingress links is received from the provided channel. It is closed when there is no more data, or when
-// the context is done, so check the context to tell if all the data was received.
+// Data of all incoming links arrives on in. The channel is closed when the input ends, but also when ctx is done. Check ctx
+// to tell whether the input is complete.
 //
-// The function can emit data until it returns. If it returns before the channel is closed, the Node goes away,
-// see [ErrNodeGoingAway]. If the Node has no ingress links, the channel is already closed, use [EmitFunc] instead.
+// f can emit until it returns. If it returns before in is closed, the node leaves the session, see [ErrNodeGoingAway].
+// On a seed node, in is already closed; use [EmitFunc] there instead.
 func StreamFunc(f func(ctx context.Context, in <-chan any, emit func(any)) error) NodeOpt {
 	return func(n *Node) {
 		n.sf = f
 	}
 }
 
-// AddNode adds a new Node in the Network.
-// Node key is retrieved from the provided [KeyFunc] function if not given.
+// AddNode adds a node and returns its key. The node needs a key, see [Key] and [KeyFunc], and exactly one function.
 func (n *Network) AddNode(opt ...NodeOpt) (string, error) {
-	// check if session is in progress
+	// Wait for the session in progress
 	n.session.mu.RLock()
 	defer n.session.mu.RUnlock()
 
@@ -188,7 +183,7 @@ func (n *Network) AddNode(opt ...NodeOpt) (string, error) {
 	return node.Key(), nil
 }
 
-// Node returns the node identified by the provided key.
+// Node returns the node with key k, or [ErrNodeNotFound].
 func (n *Network) Node(k string) (*Node, error) {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
@@ -201,10 +196,10 @@ func (n *Network) Node(k string) (*Node, error) {
 	return node, nil
 }
 
-// RemoveNode removes a node with provided key.
-// A node can't be removed if it is linked to any other node in the Network.
+// RemoveNode removes the node with key k. It returns [ErrNodeIsConnected] if the node still has links.
+// Links removed with [Network.RemoveLink] count too, until [Network.Purge] is called.
 func (n *Network) RemoveNode(k string) error {
-	// check if session is in progress
+	// Wait for the session in progress
 	n.session.mu.RLock()
 	defer n.session.mu.RUnlock()
 
@@ -230,15 +225,14 @@ func (n *Network) removeNode(k string) error {
 	return nil
 }
 
-// Nodes returns all the Node(s) in the Network.
+// Nodes returns all nodes, in no particular order.
 func (n *Network) Nodes() []*Node {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
 	return slices.Collect(maps.Values(n.nodes))
 }
 
-// Keys returns all the nodes as their unique keys in the Network.
-// Network.Node should be called to get actual Node.
+// Keys returns the keys of all nodes, in no particular order.
 func (n *Network) Keys() []string {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
@@ -251,8 +245,7 @@ func (n *Network) Keys() []string {
 	return keys
 }
 
-// Seeds returns all the nodes that have only egress Link(s).
-// Network.Node should be called to get actual Node.
+// Seeds returns the keys of the nodes that have only outgoing links.
 func (n *Network) Seeds() []string {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
@@ -268,8 +261,7 @@ func (n *Network) Seeds() []string {
 	return keys
 }
 
-// Terminals returns all the nodes that have only ingress Link(s).
-// Network.Node should be called to get actual Node.
+// Terminals returns the keys of the nodes that have only incoming links.
 func (n *Network) Terminals() []string {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
@@ -285,8 +277,7 @@ func (n *Network) Terminals() []string {
 	return keys
 }
 
-// nodeUp runs the Node until its work is done or ctx is done.
-// If the Node is a seed-node, it is also told to stop when the seedCtx of the run is done.
+// nodeUp runs the node until its work is done or ctx is done. A seed node also stops when r.seedCtx is done.
 func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 
 	removed := func(l *Link) bool {
@@ -311,7 +302,7 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 
 	if len(ingress) == 0 && (!seed || len(egress) == 0) {
 		// Links are paused, so there is no data to receive or nowhere to send it.
-		// Downstream nodes should not wait for this Node.
+		// The next nodes should not wait for this one.
 		n.log.Debug("node is idle", "node", node.Key())
 		n.closeEgress(node)
 		return nil
@@ -320,9 +311,9 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 	node.session.begin()
 	defer node.session.end()
 
-	// Closed links tell downstream nodes that there is no more data. If the Node has failed or the run is ending,
-	// data is not complete, so links are left open, and downstream nodes find out from their context.
-	// The context of the run is checked too, as it is done slightly before the contexts made from it.
+	// A closed link tells the next node that the input has ended. If this node fails or the run is cut short, the data is
+	// incomplete, so the links stay open and the next nodes find out from their context.
+	// Check the context of the run too, because it is done slightly before the contexts derived from it.
 	closeEgress := func() {
 		if ctx.Err() == nil && r.ctx.Err() == nil {
 			n.closeEgress(node)
@@ -334,12 +325,12 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 		}
 	}()
 
-	// departed is closed when the Node goes away before its ingress links are closed.
+	// departed is closed when the node goes away before its incoming links are closed.
 	departed := make(chan struct{})
 	depart := sync.OnceFunc(func() {
 		close(departed)
 	})
-	// Abandoned ingress links are looked after until they are closed or the Node fails.
+	// Abandoned incoming links are drained until they are closed or the node fails.
 	abandonCtx, abandonCancel := context.WithCancel(ctx)
 	var abandonWg sync.WaitGroup
 	defer abandonWg.Wait()
@@ -363,16 +354,10 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 		n.log.Debug("node is up", "node", node.Key(), "role", "seed", "ingress", len(ingress), "egress", len(egress))
 		defer n.log.Debug("node is down", "node", node.Key())
 
-		// When the seed-node has EmitFunc set, the node function is called once.
-		// The seed-node has the option to emit as many data points as needed during
-		// this emission phase. After the Node emit function returns, the seed-node
-		// gracefully shuts down, concluding its emission process. This mode allows
-		// the seed-node to continuously emit data points before terminating its execution.
+		// An EmitFunc is called once, and the seed node is done when it returns.
 		nf := node.ef
 		if nf == nil {
-			// When the seed-node has BasicFunc set, the node function is invoked repeatedly
-			// until it does not return ErrSeedingDone or ErrNodeGoingAway.
-			// This indicates that the seed-node has completed its seeding process.
+			// A BasicFunc is called again and again until it returns ErrSeedingDone or ErrNodeGoingAway.
 			nf = func(ctx context.Context, _ any, emit func(any)) error {
 				for {
 					select {
@@ -387,7 +372,7 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 							return nodeErr
 						}
 						if nodeData == nil && ctx.Err() != nil {
-							// Nothing was produced as the seed-node was told to stop
+							// The function was told to stop and has produced nothing
 							return nil
 						}
 						emit(nodeData)
@@ -400,14 +385,13 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 		nodeWg, nodeCtx := errgroup.WithContext(ctx)
 		nodeDataCh := make(chan any)
 
-		// Node function is told to stop when seeding is stopped,
-		// but data it has already produced is still sent.
+		// The function is told to stop when seeding stops, but the data it has already produced is still sent.
 		seedingCtx, seedingCancel := context.WithCancel(nodeCtx)
 		defer seedingCancel()
 		defer context.AfterFunc(r.seedCtx, seedingCancel)()
 
 		nodeWg.Go(func() error {
-			// There is no incoming data, so nothing is passed to node function.
+			// A seed node has no incoming data to pass to the function.
 			nodeErr := nf(seedingCtx, nil, func(nodeData any) {
 				select {
 				case <-nodeCtx.Done():
@@ -450,11 +434,10 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 		n.log.Debug("node is up", "node", node.Key(), "role", "transit", "ingress", len(ingress), "egress", len(egress))
 		defer n.log.Debug("node is down", "node", node.Key())
 
-		// When transit-node has EmitFunc set, the node function is called for every incoming data point.
-		// Transit-node can choose to emit as many data points and return control back to get next incoming data point.
+		// The function is called for every incoming item, and can emit any number of items.
 		nf := node.ef
 		if nf == nil {
-			// Turn basic function to emit function
+			// Turn a BasicFunc into an EmitFunc
 			nf = func(ctx context.Context, in any, emit func(any)) error {
 				out, err := node.f(ctx, in)
 				if err != nil {
@@ -544,20 +527,18 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 		if err := nodeWg.Wait(); err != nil {
 			return err
 		}
-		// Close egress links before waiting on abandoned ingress links.
-		// In a loop, ingress links are closed only after egress links are closed.
+		// Close the outgoing links before waiting for the abandoned incoming ones.
+		// In a cycle, the incoming links close only after the outgoing ones.
 		closeEgress()
 		abandonWg.Wait()
 	case len(ingress) > 0 && len(egress) == 0:
 		n.log.Debug("node is up", "node", node.Key(), "role", "terminal", "ingress", len(ingress), "egress", len(egress))
 		defer n.log.Debug("node is down", "node", node.Key())
 
-		// A terminal-node behaves same in either scenario, the node function is called for every incoming data point.
+		// The function is called for every incoming item. Both forms behave the same, because there is nowhere to send data.
 		nf := node.ef
 		if nf == nil {
 			nf = func(ctx context.Context, in any, emit func(any)) error {
-				// There is nowhere to send output of node function.
-				// Therefore, output of terminal node is ignored.
 				_, err := node.f(ctx, in)
 				return err
 			}
@@ -614,8 +595,8 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 	return nil
 }
 
-// streamUp runs the Node that has StreamFunc set.
-// Function abandon is called for ingress links that are still open when the Node goes away.
+// streamUp runs a node that has a StreamFunc.
+// It calls abandon for the incoming links that are still open when the node goes away.
 func (n *Network) streamUp(ctx context.Context, node *Node, ingress, egress []*Link, abandon func(*Link)) error {
 	n.log.Debug("node is up", "node", node.Key(), "role", "stream", "ingress", len(ingress), "egress", len(egress))
 	defer n.log.Debug("node is down", "node", node.Key())
@@ -682,11 +663,11 @@ func (n *Network) streamUp(ctx context.Context, node *Node, ingress, egress []*L
 	return nil
 }
 
-// send distributes or broadcasts data to the downstream nodes. It returns false if ctx is done first.
+// send passes data to the next nodes. It returns false if ctx is done first.
 func (n *Network) send(ctx context.Context, node *Node, egress []*Link, data any) bool {
 	if node.distributor {
-		// All links share the same channel, any one of them will do.
-		// The Node that gets the data is known only when it is received.
+		// All links share one channel, so any of them will do.
+		// Which node gets the data is known only when it is received.
 		egress = egress[:1]
 	}
 	for _, link := range egress {
@@ -702,7 +683,7 @@ func (n *Network) send(ctx context.Context, node *Node, egress []*Link, data any
 	return true
 }
 
-// refreshNodes renews the nodeSession and opens all outgoing Link(s) for all the Node(s).
+// refreshNodes prepares all nodes and their outgoing links for a new session.
 func (n *Network) refreshNodes() {
 	for _, node := range n.Nodes() {
 		node.session.reset()

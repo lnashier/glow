@@ -1,4 +1,4 @@
-// Package pipe builds type-safe pipelines on top of [glow.Network].
+// Package pipe builds type-safe data pipelines.
 //
 //	p := pipe.New()
 //	total := pipe.Read(p, readLines).    // Stream[string]
@@ -11,14 +11,16 @@
 //	}
 //	fmt.Println(total.Value())
 //
-// A [Stream] can be used more than once, every step using it receives all the data. [Merge] joins streams.
+// Each step returns a [Stream] of its output type. Use a stream more than once to send all of its data to several steps, and
+// [Merge] to join streams. Steps receive the same values, not copies, so a step must not change a slice, map or pointer that
+// another step receives too.
 //
-// The function of a step is called for one data point at a time, unless the step has [Replicas].
+// A step processes one item at a time and keeps the order. With [Replicas], it processes several at a time, and the order is
+// lost. It is also lost between the streams joined by [Merge].
 //
-// An error returned by a step ends the run. See [Retry] to try again, and [TryMap] to go on without the data
-// that can't be processed.
+// An error returned by a step ends the run. Use [Retry] to try again, and [TryMap] or [TryCapture] to set failed items aside.
 //
-// Data stays in order as long as it doesn't go through a step with replicas or [Merge].
+// Options of package glow configure the pipeline, for example [glow.StopOnDone] and [glow.StopGracetime] for a graceful stop.
 package pipe
 
 import (
@@ -34,21 +36,23 @@ import (
 )
 
 var (
-	// ErrUnusedStream is returned when the data of a step goes nowhere.
+	// ErrUnusedStream is returned when a stream goes nowhere, as its data would be lost.
 	ErrUnusedStream = errors.New("stream is not used")
-	// ErrBadReplicas is returned when the number of replicas is less than one.
+	// ErrBadReplicas is returned when a step has less than one replica.
 	ErrBadReplicas = errors.New("replicas must be positive")
-	// ErrOtherPipeline is returned when streams of different pipelines are merged.
+	// ErrOtherPipeline is returned when [Merge] gets streams of different pipelines.
 	ErrOtherPipeline = errors.New("stream belongs to another pipeline")
-	// ErrAlreadyBuilt is returned when a step is added after the Pipeline was run or drawn.
+	// ErrAlreadyBuilt is returned when a step is added after the pipeline was run or drawn.
 	ErrAlreadyBuilt = errors.New("pipeline is already built")
 )
 
-// Emit sends data to the next steps.
-// It returns false when the step is told to stop, no more data should be emitted after that.
+// Emit sends an item to the next steps. It returns false when the step should stop emitting and return.
+//
+// Don't call it after the function of the step has returned. Wait for the goroutines that the function has started.
 type Emit[T any] = typed.Emit[T]
 
-// Pipeline is a set of connected steps. Steps should be added from a single goroutine.
+// Pipeline is a set of connected steps. Create one with [New], add steps starting with [Read], then call [Pipeline.Run].
+// Add steps from a single goroutine.
 type Pipeline struct {
 	net   *glow.Network
 	runMu sync.Mutex // allows one run at a time
@@ -60,7 +64,7 @@ type Pipeline struct {
 	errs  []error
 }
 
-// step is a part of the Pipeline, made of one Node for each replica.
+// step is a part of the pipeline. It has one node for each replica.
 type step struct {
 	key       string
 	replicas  int
@@ -81,9 +85,9 @@ type step struct {
 	part   bool     // set if the step is a part of another one
 	meters []*meter // one for each replica
 
-	// add adds a Node for one replica. The meter is nil if the step is a part of another one.
+	// add adds the node of one replica. m is nil if the step is a part of another one.
 	add func(key string, m *meter, opt ...glow.NodeOpt) error
-	// begin and complete are called before a run, and after a complete run
+	// begin is called before a run, and complete after a run without errors
 	begin    func()
 	complete func()
 }
@@ -91,30 +95,34 @@ type step struct {
 // StepOpt configures a step.
 type StepOpt func(*step)
 
-// Key sets the key of the step, it is used in errors and drawings. By default, it is made of the step number and kind.
+// Key names the step in errors, metrics and drawings. It must be unique in the pipeline.
+// By default, a step is named after its position and kind, such as step2-map.
 func Key(k string) StepOpt {
 	return func(s *step) {
 		s.key = k
 	}
 }
 
-// Replicas sets how many data points the step can process at the same time. Data is shared between the replicas,
-// so every data point is still processed once. The function of the step must be safe for concurrent use.
+// Replicas lets the step process up to n items at the same time. Each item is still processed once.
+// The function of the step must be safe for concurrent use, and items can leave the step in a different order.
 func Replicas(n int) StepOpt {
 	return func(s *step) {
 		s.replicas = n
 	}
 }
 
-// New creates an empty Pipeline.
+// New creates an empty pipeline.
 func New(opt ...glow.NetworkOpt) *Pipeline {
 	return &Pipeline{net: glow.New(opt...)}
 }
 
-// Run runs the Pipeline and waits for it to finish. Every run starts fresh.
+// Run runs the pipeline, and blocks until all the input is processed, a step fails, or the pipeline is stopped.
 //
-// Mistakes made while adding steps are returned here, and nothing is run. See [glow.Network.Start] for other errors.
-// Results are available only when Run returns nil. They are partial if the Pipeline is ended by [Pipeline.Stop].
+// It first checks the steps, and returns all mistakes at once without reading any data. After that, it returns the same
+// errors as [glow.Network.Start].
+//
+// A pipeline can run more than once, and results start from zero each time. They are available only when Run returns nil, and
+// are partial if the pipeline was stopped. If the pipeline is already running, Run waits for that run to end first.
 func (p *Pipeline) Run(ctx context.Context) error {
 	p.runMu.Lock()
 	defer p.runMu.Unlock()
@@ -142,7 +150,7 @@ func (p *Pipeline) Run(ctx context.Context) error {
 	return nil
 }
 
-// measure tells all the nodes what they are doing now.
+// measure sets what all nodes are doing now.
 func measure(steps []*step, a activity) {
 	for _, s := range steps {
 		for _, m := range s.meters {
@@ -151,17 +159,18 @@ func measure(steps []*step, a activity) {
 	}
 }
 
-// Stop ends the current run. See [glow.Network.Stop].
+// Stop ends the current run. By default, items in progress are dropped, use [glow.StopGracetime] to finish them.
+// See [glow.Network.Stop] for details.
 func (p *Pipeline) Stop() error {
 	return p.net.Stop()
 }
 
-// Uptime returns how long the Pipeline has been running, or ran the last time.
+// Uptime returns how long the current run has taken so far, or how long the last one took.
 func (p *Pipeline) Uptime() time.Duration {
 	return p.net.Uptime()
 }
 
-// Draw saves a DOT description of the Pipeline to the specified path.
+// Draw saves the pipeline to a file in the DOT format of Graphviz. No steps can be added after that.
 func (p *Pipeline) Draw(name string) error {
 	if _, err := p.build(); err != nil {
 		return err
@@ -169,13 +178,13 @@ func (p *Pipeline) Draw(name string) error {
 	return help.Draw(p.net, name)
 }
 
-// Links returns the links between the nodes of the Pipeline, for example to report how much data has passed.
-// A step has a Node for each replica. There are no links until the Pipeline is run or drawn.
+// Links returns the links between the nodes of the pipeline, with one node for each replica.
+// There are none until the pipeline is run or drawn. Use [Pipeline.Stats] for metrics of the steps.
 func (p *Pipeline) Links() []*glow.Link {
 	return p.net.Links()
 }
 
-// append adds a step reading from the upstream steps.
+// append adds a step that reads from the upstream steps.
 func (p *Pipeline) append(kind string, s *step, opt []StepOpt, upstream ...*step) *step {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -232,7 +241,7 @@ func (p *Pipeline) connect(s *step, upstream []*step) *step {
 	return s
 }
 
-// build makes the Network, only once.
+// build creates the nodes and links on the first call.
 func (p *Pipeline) build() ([]*step, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -290,7 +299,7 @@ func (p *Pipeline) build() ([]*step, error) {
 			from := up.nodes()
 			if s.replicas > 1 && up.consumers > 1 {
 				// Upstream step sends all of its data to every consumer,
-				// so one more Node is needed to share it between the replicas.
+				// so one more node is needed to share it between the replicas.
 				share := s.key + "-share"
 				_, err := p.net.AddNode(glow.Key(share), glow.Distributor(), glow.EmitFunc(forward))
 				check(share, err)

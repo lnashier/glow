@@ -6,24 +6,26 @@ To check that all the examples run and stop cleanly:
 ./examples/run.sh
 ```
 
-[Abstracts](abstracts)
+[Abstracts](abstracts/README.md)
 
-[Count Words In File With Typed Nodes](typedwordcount)
+[Count Words In File With Typed Nodes](typedwordcount/README.md)
 
-[Count Words In File With Typed Pipeline](pipewordcount)
+[Count Words In File With Typed Pipeline](pipewordcount/README.md)
 
-[Enrich Orders From An Unreliable API](enrich)
+[Enrich Orders From An Unreliable API](enrich/README.md)
 
-[Service That Ingests Events From A Queue](ingest)
+[Ingest Events From A Queue](ingest/README.md)
 
 ## Deprecated
 
 These examples use package `flow`, see [how to migrate](../docs/migrating-from-flow.md).
 
-[Plans](plans)
+[Plans: Ping-Pong](plans/pingpong1seednet/README.md)
 
-[Random Hashes With N-Zeros](randomhashes)
+[Plans: Random](plans/randomplan/README.md)
 
-[Random Integers Collect Sorted](randomints)
+[Random Hashes With N-Zeros](randomhashes/README.md)
 
-[Count Word In File](wordcount)
+[Random Integers Collect Sorted](randomints/README.md)
+
+[Count Word In File](wordcount/README.md)

@@ -1,80 +1,74 @@
-# Error handling in pipelines
+# Error handling
 
-Status: implemented in package `pipe`.
+By default, an error returned by a step ends the run, and `Run` returns it with the key of the step. This guide shows how to
+retry, how to set failed items aside, and when to do which.
 
-## What it must cover
+| What goes wrong                              | What to use                              |
+|----------------------------------------------|------------------------------------------|
+| An item is malformed                         | `TryMap`                                 |
+| An API is overloaded, or the network is down | `Retry`                                  |
+| An API keeps failing                         | `Retry` with `TryMap`                    |
+| An API doesn't know the item                 | `Permanent` with `TryMap`                |
+| The output can't be written                  | Nothing, let the error end the run       |
+| The process is told to exit                  | `glow.StopOnDone` and `glow.StopGracetime` |
 
-A pipeline that is common in real services, see [the example](../examples/enrich):
+The [enrich example](../examples/enrich/README.md) covers all of these.
 
-```
-orders.csv -> parse -> enrich (HTTP API) -> write
-                |           |
-                +-----------+--> rejected orders
-```
-
-| What goes wrong                           | What should happen                                      |
-|-------------------------------------------|---------------------------------------------------------|
-| A line can't be parsed                    | Reject the line, don't try again, go on with the others |
-| API is overloaded, or the network is down | Try again, waiting longer each time                     |
-| API still fails after a few attempts      | Reject the order with the reason, go on                 |
-| API doesn't know the customer             | Reject the order, don't try again                       |
-| Output file can't be written              | Stop, nothing useful can be done                        |
-| Service is shutting down                  | Finish the orders in progress, don't reject them        |
-
-Without error handling, every error stops the whole run. That is right only for the output file, so it remains the
-default, and the rest is added where it is needed.
-
-## Retries
+## Retry a call
 
 ```go
-Map(enrich, pipe.Retry(5, pipe.Exponential(100*time.Millisecond, 10*time.Second)))
+orders.Map(enrich, pipe.Retry(5, pipe.Exponential(100*time.Millisecond, 10*time.Second)))
 ```
 
-- `Retry(n, delay)` calls the function up to `n` more times for the same data point. It works for `Map`, `TryMap`,
-  `Capture` and `TryCapture`. For other steps it is an error returned from `Run`: `Read` would produce the same data
-  again, and the rest can't fail.
-- `delay` is any `func(retry int) time.Duration`. `Exponential(first, most)` doubles the delay every time, and waits for a
-  random part of it, at least a half, so that replicas don't try again all at once.
-- `pipe.Permanent(err)` marks an error that is not worth another attempt.
-- Data emitted by a failed attempt is dropped. It is held back until the function returns, otherwise the next steps would
-  receive it twice.
-- A replica waits for its data point and doesn't take another one meanwhile. This keeps the order, and slows down the
-  steps before it when the API is overloaded.
+`Retry(n, delay)` retries a failed call up to `n` times. It works with `Map`, `TryMap`, `Capture` and `TryCapture`; using it
+with any other step makes `Run` return `ErrBadRetry`.
 
-## Failed data
+- `delay` is any `func(retry int) time.Duration`. `Exponential(first, most)` doubles the delay each time, up to `most`, and
+  randomizes it so that replicas don't retry all at once.
+- Wrap an error with `pipe.Permanent` when retrying can't help, for example after a 404 response.
+- What a failed attempt has emitted is dropped. Items are sent only after the function succeeds, so the next step never sees
+  them twice.
+- A replica stays with its item until the item is done. This slows down the steps before it, which is what an overloaded API
+  needs.
+
+To limit the time of a single attempt, use `context.WithTimeout` in the function.
+
+## Set failed items aside
+
+`TryMap` returns two streams: the results, and the items that failed after all the retries.
 
 ```go
 orders, badLines := pipe.TryMap(lines, parse)
-enriched, unknown := pipe.TryMap(orders, enrich, pipe.Replicas(8), pipe.Retry(5, backoff))
-enriched.Capture(write)
+enriched, badOrders := pipe.TryMap(orders, enrich, pipe.Replicas(8), pipe.Retry(5, backoff))
 
+enriched.Capture(write)
 badLines.Capture(rejectLine)
-unknown.Capture(rejectOrder)
+badOrders.Capture(rejectOrder)
 ```
 
-- `TryMap` returns two streams: the results, and `Failed[T]` with the data point, the error and the number of attempts.
-  `TryCapture` returns only the failed ones.
-- They are functions, not methods: Go doesn't allow a method of `Stream[T]` to return `Stream[Failed[T]]`.
-- Failed data is a regular Stream. It can be counted, stored, or processed in another way.
-- It can't be forgotten. The compiler wants both values to be used, and a Stream that goes nowhere is an error.
-- Data points that didn't finish because the run is ending are not failed. They are not in either stream.
+A `Failed[T]` has the item, the last error and the number of attempts. It is a regular stream: count it, store it, or send it
+to a queue. `TryCapture` returns only the failed items, as there are no results.
 
-## Metrics
+You can't forget about failed items by accident. The compiler complains about an unused variable, and `Run` returns
+`ErrUnusedStream` for a stream that goes nowhere.
 
-A `glow.Middleware` sees one call for each data point, with all of its retries. It doesn't see an error handled by `TryMap`
-or `TryCapture`, as it is data by then. Count the failed Stream instead, `Failed.Attempts` has the number of attempts.
+When the run ends early, items that were still in progress are in neither stream.
 
-## Decisions
+## Count failures
 
-1. **Two streams instead of a callback.** `OnError(func(item any, err error))` is shorter, but loses the type of the item, and
-   needs its own way to stop, wait and report errors.
-2. **Two streams instead of `Stream[Result[T]]`.** One Stream with either a value or an error makes every next step check
-   for errors.
-3. **Failing is the default.** Dropping bad data silently is worse than stopping.
+`Pipeline.Stats` reports the retries and failed items of each step. See the [metrics guide](metrics.md).
 
-## Left out
+## What Glow doesn't do
 
-- **Timeout for an attempt:** `context.WithTimeout` in the function does it.
-- **Saving failed data between runs:** a `Capture` can write it to a file or a queue, and a `Read` can read it back.
-- **Exactly-once delivery:** nothing is saved, so data in progress is lost if the process is killed.
-- **Panics:** they are bugs, and still crash the process.
+- **Save data.** Items in progress are lost if the process is killed. Read from a source that delivers them again, and make
+  the last step safe to repeat. The [ingest example](../examples/ingest/README.md) shows how.
+- **Recover from panics.** A panic is a bug, and still crashes the process.
+
+## Design notes
+
+- **Failing is the default** because dropping bad data silently is worse than stopping.
+- **We chose two streams over an error callback.** A callback loses the type of the item, and needs its own way to stop, wait
+  and report errors.
+- **We chose two streams over a stream of results** that hold either a value or an error, because every later step would have
+  to check for errors.
+- **`TryMap` is a function, not a method,** because Go doesn't allow a method of `Stream[T]` to return `Stream[Failed[T]]`.

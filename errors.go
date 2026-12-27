@@ -2,23 +2,46 @@ package glow
 
 import "errors"
 
+// Errors of the network.
 var (
+	// ErrEmptyNetwork is returned by [Network.Start] when the network has no nodes.
 	ErrEmptyNetwork = errors.New("network is empty")
-	// Deprecated: ErrNetworkNeedPurging is not returned anymore, removed links can be added back without purging.
+	// ErrNetworkNeedPurging is not returned anymore.
+	//
+	// Deprecated: Removed links can be added back without purging.
 	ErrNetworkNeedPurging = errors.New("network needs purging")
+)
 
-	ErrNodeNotFound        = errors.New("node not found")
-	ErrBadNodeKey          = errors.New("bad node key")
-	ErrNodeAlreadyExists   = errors.New("node already exists")
-	ErrNodeIsConnected     = errors.New("node is connected")
-	ErrSeedingDone         = errors.New("seeding is done")
-	ErrNodeGoingAway       = errors.New("node is going away")
-	ErrIsolatedNodeFound   = errors.New("isolated node found")
+// Errors of nodes.
+var (
+	// ErrNodeNotFound is returned when there is no node with the given key.
+	ErrNodeNotFound = errors.New("node not found")
+	// ErrBadNodeKey is returned when a node is added without a key.
+	ErrBadNodeKey = errors.New("bad node key")
+	// ErrNodeAlreadyExists is returned when the key of a new node is taken.
+	ErrNodeAlreadyExists = errors.New("node already exists")
+	// ErrNodeIsConnected is returned when a node can't be removed because it still has links.
+	ErrNodeIsConnected = errors.New("node is connected")
+	// ErrSeedingDone is returned by the function of a seed node when it has no more data. It is not a failure.
+	ErrSeedingDone = errors.New("seeding is done")
+	// ErrNodeGoingAway is returned by a node function to leave the session. It is not a failure, see [Node].
+	ErrNodeGoingAway = errors.New("node is going away")
+	// ErrIsolatedNodeFound is returned by [Network.Start] when a node has no links, see [IgnoreIsolatedNodes].
+	ErrIsolatedNodeFound = errors.New("isolated node found")
+	// ErrNodeFunctionMissing is returned when a node is added without a function.
 	ErrNodeFunctionMissing = errors.New("node function missing")
+	// ErrTooManyNodeFunction is returned when a node is added with more than one function.
 	ErrTooManyNodeFunction = errors.New("too many node functions")
+)
 
-	ErrLinkNotFound      = errors.New("link not found")
+// Errors of links.
+var (
+	// ErrLinkNotFound is returned when the nodes are not connected.
+	ErrLinkNotFound = errors.New("link not found")
+	// ErrLinkAlreadyExists is returned when the nodes are already connected.
 	ErrLinkAlreadyExists = errors.New("link already exists")
-	ErrCyclesNotAllowed  = errors.New("cycles not allowed")
+	// ErrCyclesNotAllowed is returned when a link would close a cycle, see [PreventCycles].
+	ErrCyclesNotAllowed = errors.New("cycles not allowed")
+	// ErrLinkAlreadyPaused is returned when a paused link is paused again.
 	ErrLinkAlreadyPaused = errors.New("link already paused")
 )

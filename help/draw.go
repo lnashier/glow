@@ -6,8 +6,7 @@ import (
 	"path/filepath"
 )
 
-// Draw generates a DOT description of the glow.Network and saves it to the specified path.
-// Missing directories are created.
+// Draw saves the network to a file in the DOT format of Graphviz. It creates missing directories.
 func Draw(net *glow.Network, name string) error {
 	data, err := glow.DOT(net)
 	if err != nil {
