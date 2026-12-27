@@ -2,6 +2,8 @@ package glow
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -49,10 +51,11 @@ func (c *channel) close() {
 	})
 }
 
-// reopen makes a closed channel usable again. It does nothing if the channel is open.
-func (c *channel) reopen() {
-	if c.closed {
-		c.data = make(chan any, c.size)
+// reopen makes a closed channel usable again, or changes its size. It must not be called while the network is running.
+func (c *channel) reopen(size int) {
+	if c.closed || c.size != size {
+		c.size = size
+		c.data = make(chan any, size)
 		c.once = sync.Once{}
 		c.closed = false
 	}
@@ -70,7 +73,7 @@ func (l *Link) apply(opt ...LinkOpt) {
 // Size gives the link a buffer of k items. By default, the sender waits until the receiver takes the item.
 // [Network.AddLink] returns [ErrBadLinkSize] if k is negative.
 //
-// All outgoing links of a [Distributor] share one buffer, and only the size set for the first link counts.
+// All outgoing links of a [Distributor] share one buffer. It has the largest size set for any of them.
 func Size(k int) LinkOpt {
 	return func(l *Link) {
 		l.size = k
@@ -194,7 +197,7 @@ func (n *Network) canLink(from, to string) error {
 	return nil
 }
 
-// RemoveLink disconnects two nodes. The link is still listed and drawn until [Network.Purge] is called.
+// RemoveLink disconnects two nodes. The link is still drawn, see [DOT], until [Network.Purge] is called.
 //
 // RemoveLink returns [ErrNetworkRunning] if the network is running.
 func (n *Network) RemoveLink(from, to string) error {
@@ -301,54 +304,52 @@ func (n *Network) link(from, to string) (*Link, error) {
 	return link, nil
 }
 
-// Links returns all links, in no particular order. It includes removed links until [Network.Purge] is called.
+// Links returns all links, in no particular order. Removed links are not included.
 func (n *Network) Links() []*Link {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
 
 	var links []*Link
-	for _, outLinks := range n.egress {
-		for _, link := range outLinks {
-			links = append(links, link)
-		}
+	for _, egress := range n.egress {
+		links = append(links, connected(egress)...)
 	}
-
 	return links
 }
 
-// Ingress returns the incoming links of a node. It includes removed links until [Network.Purge] is called.
+// Ingress returns the incoming links of a node. Removed links are not included.
 func (n *Network) Ingress(key string) []*Link {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
-
-	ingress := n.ingress[key]
-	if len(ingress) < 1 {
-		return nil
-	}
-
-	var links []*Link
-	for _, link := range ingress {
-		links = append(links, link)
-	}
-
-	return links
+	return connected(n.ingress[key])
 }
 
-// Egress returns the outgoing links of a node. It includes removed links until [Network.Purge] is called.
+// Egress returns the outgoing links of a node. Removed links are not included.
 func (n *Network) Egress(key string) []*Link {
 	n.mu.RLock()
 	defer n.mu.RUnlock()
+	return connected(n.egress[key])
+}
 
-	egress := n.egress[key]
-	if len(egress) < 1 {
-		return nil
+// connected returns the links that are not removed. The caller must hold the lock of the network.
+func connected(links map[string]*Link) []*Link {
+	var all []*Link
+	for _, link := range links {
+		if !link.removed.Load() {
+			all = append(all, link)
+		}
 	}
+	return all
+}
+
+// allLinks returns all links, including the ones that are removed but not purged yet.
+func (n *Network) allLinks() []*Link {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
 
 	var links []*Link
-	for _, link := range egress {
-		links = append(links, link)
+	for _, egress := range n.egress {
+		links = slices.AppendSeq(links, maps.Values(egress))
 	}
-
 	return links
 }
 
@@ -362,9 +363,14 @@ func (n *Network) closeEgress(node *Node) {
 // refreshEgress opens all outgoing links of the node for a new session.
 func (n *Network) refreshEgress(node *Node) {
 	egress := n.Egress(node.Key())
+	// Links of a distributor share a channel, the largest size counts
+	size := make(map[*channel]int)
 	for _, link := range egress {
-		link.ch.reopen()
-		link.ch.readers.Store(0)
+		size[link.ch] = max(size[link.ch], link.size)
+	}
+	for ch, k := range size {
+		ch.reopen(k)
+		ch.readers.Store(0)
 	}
 	for _, link := range egress {
 		if link.active() {

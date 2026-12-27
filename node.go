@@ -199,7 +199,6 @@ func (n *Network) Node(k string) (*Node, error) {
 }
 
 // RemoveNode removes the node with key k. It returns [ErrNodeIsConnected] if the node still has links.
-// Links removed with [Network.RemoveLink] count too, until [Network.Purge] is called.
 //
 // It returns [ErrNetworkRunning] if the network is running.
 func (n *Network) RemoveNode(k string) error {
@@ -218,14 +217,19 @@ func (n *Network) removeNode(k string) error {
 	if _, ok := n.nodes[k]; !ok {
 		return ErrNodeNotFound
 	}
-	if len(n.ingress[k]) > 0 {
+	if len(connected(n.ingress[k])) > 0 || len(connected(n.egress[k])) > 0 {
 		return ErrNodeIsConnected
 	}
-	if len(n.egress[k]) > 0 {
-		return ErrNodeIsConnected
+	// Only removed links are left
+	for _, links := range []map[string]*Link{n.ingress[k], n.egress[k]} {
+		for _, link := range links {
+			if err := n.removeLink(link); err != nil {
+				return err
+			}
+		}
 	}
-	delete(n.ingress, k) // just removing empty map
-	delete(n.egress, k)  // just removing empty map
+	delete(n.ingress, k)
+	delete(n.egress, k)
 	delete(n.nodes, k)
 	return nil
 }
@@ -258,7 +262,7 @@ func (n *Network) Seeds() []string {
 	var keys []string
 
 	for k := range n.nodes {
-		if len(n.ingress[k]) == 0 && len(n.egress[k]) > 0 {
+		if len(connected(n.ingress[k])) == 0 && len(connected(n.egress[k])) > 0 {
 			keys = append(keys, k)
 		}
 	}
@@ -274,7 +278,7 @@ func (n *Network) Terminals() []string {
 	var keys []string
 
 	for k := range n.nodes {
-		if len(n.ingress[k]) > 0 && len(n.egress[k]) == 0 {
+		if len(connected(n.ingress[k])) > 0 && len(connected(n.egress[k])) == 0 {
 			keys = append(keys, k)
 		}
 	}
@@ -285,14 +289,11 @@ func (n *Network) Terminals() []string {
 // nodeUp runs the node until its work is done or ctx is done. A seed node also stops when r.seedCtx is done.
 func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 
-	removed := func(l *Link) bool {
-		return l.removed.Load()
-	}
 	paused := func(l *Link) bool {
 		return l.paused.Load()
 	}
-	ingress := slices.DeleteFunc(n.Ingress(node.Key()), removed)
-	egress := slices.DeleteFunc(n.Egress(node.Key()), removed)
+	ingress := n.Ingress(node.Key())
+	egress := n.Egress(node.Key())
 	isolated := len(ingress) == 0 && len(egress) == 0
 	seed := len(ingress) == 0
 	ingress = slices.DeleteFunc(ingress, paused)

@@ -20,7 +20,7 @@ const tmpl = `strict digraph {
 			fillcolor="{{ nodeProp "color" . }}"
 		];
     {{ end -}}
-    {{ range .Links -}}
+    {{ range links -}}
         "{{ fromNode . }}" -> "{{ toNode . }}"
 		[
 			label="{{ linkProp "label" . }}",
@@ -37,6 +37,7 @@ var escapeDOT = strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace
 func DOT(n *Network) ([]byte, error) {
 	t := template.New("tmpl")
 	t.Funcs(template.FuncMap{
+		"links": n.allLinks,
 		"nodeKey": func(node *Node) string {
 			return escapeDOT(node.Key())
 		},

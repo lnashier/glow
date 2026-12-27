@@ -13,6 +13,8 @@
 - **Changing a running network returns `ErrNetworkRunning`.** `AddNode`, `AddLink`, `PauseLink` and the others used to wait
   until the network stopped, and blocked forever when a node function called them. Call them after `Start` has returned, not
   right after `Stop`.
+- **Removed links are not listed anymore.** `Links`, `Ingress` and `Egress` used to include them until `Purge`. `DOT` still
+  draws them.
 - **Errors caused by stopping are ignored.** When a run is cut short, a function may return an error only because its context
   is done, such as `signal: killed`. `Start` and `Run` now return nil after `Stop`, or the context error, instead.
 
@@ -30,6 +32,8 @@
 - Changing a network from inside a node function blocked forever.
 - Emitting after a node function has returned could crash the process. The late data is dropped now.
 - `pipe.Merge` failed when it got the same stream more than once. The items are sent once for each time.
+- Removed links counted in `Seeds` and `Terminals`, and kept `RemoveNode` from removing a node, until `Purge` was called.
+- `Size` was ignored for all but the first link of a distributor. The largest size counts now.
 - `AddLink` panicked on a negative `Size`. It returns `ErrBadLinkSize` now.
 - Pipelines with replicas could hang in tests that use `testing/synctest`.
 

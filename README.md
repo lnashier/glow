@@ -284,8 +284,8 @@ ready first.
 
 ### Links
 
-`Size(n)` gives a link a buffer of `n` items. All the outgoing links of a distributor share one buffer, with the size set by
-the first link.
+`Size(n)` gives a link a buffer of `n` items. All the outgoing links of a distributor share one buffer, which has
+the largest size set for any of them.
 
 `PauseLink` and `RemoveLink` turn a link off for the next session. A running network can't be changed: these calls, and the
 ones that add nodes and links, return `ErrNetworkRunning` until `Start` has returned.

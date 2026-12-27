@@ -196,7 +196,7 @@ func (n *Network) Purge() error {
 	defer n.session.changed()
 
 	keys := n.Keys()
-	links := n.Links()
+	links := n.allLinks()
 
 	n.mu.Lock()
 	defer n.mu.Unlock()
