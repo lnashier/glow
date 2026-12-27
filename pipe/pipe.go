@@ -121,7 +121,7 @@ func New(opt ...glow.NetworkOpt) *Pipeline {
 // Run runs the pipeline, and blocks until all the input is processed, a step fails, or the pipeline is stopped.
 //
 // It first checks the steps, and returns all mistakes at once without reading any data. After that, it returns the same
-// errors as [glow.Network.Start].
+// errors as [glow.Network.Start]. If a step fails, that is a [glow.NodeError] with the key of the step.
 //
 // A pipeline can run more than once, and results start from zero each time. They are available only when Run returns nil, and
 // are partial if the pipeline was stopped. If the pipeline is already running, Run waits for that run to end first.

@@ -217,3 +217,47 @@ func TestChangeRunningNetwork(t *testing.T) {
 		}
 	}
 }
+
+// Errors tell which node has failed, no matter what kind of node it is.
+func TestErrorNamesNode(t *testing.T) {
+	errFull := errors.New("disk is full")
+	fails := glow.EmitFunc(func(context.Context, any, func(any)) error { return errFull })
+	streamFails := glow.StreamFunc(func(context.Context, <-chan any, func(any)) error { return errFull })
+	works := counter(&atomic.Int64{})
+
+	for name, tc := range map[string]struct {
+		seed, mid, last glow.NodeOpt
+		alone           bool // adds a node without links
+		node            string
+		want            error
+	}{
+		"seed":     {seed: fails, mid: works, last: works, node: "seed", want: errFull},
+		"transit":  {seed: emitN(1), mid: fails, last: works, node: "mid", want: errFull},
+		"stream":   {seed: emitN(1), mid: streamFails, last: works, node: "mid", want: errFull},
+		"terminal": {seed: emitN(1), mid: works, last: fails, node: "last", want: errFull},
+		"isolated": {seed: emitN(1), mid: works, last: works, alone: true, node: "alone", want: glow.ErrIsolatedNodeFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			net := glow.New()
+			addNode(t, net, "seed", tc.seed)
+			addNode(t, net, "mid", tc.mid)
+			addNode(t, net, "last", tc.last)
+			addLink(t, net, "seed", "mid")
+			addLink(t, net, "mid", "last")
+			if tc.alone {
+				addNode(t, net, "alone", works)
+			}
+			err := wait(t, run(context.Background(), net))
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("Start: %v, want %v", err, tc.want)
+			}
+			var failed *glow.NodeError
+			if !errors.As(err, &failed) || failed.Node != tc.node {
+				t.Errorf("Start: %#v, want an error of node %s", err, tc.node)
+			}
+			if got, want := err.Error(), tc.node+": "+tc.want.Error(); got != want {
+				t.Errorf("Start: %q, want %q", got, want)
+			}
+		})
+	}
+}

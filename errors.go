@@ -1,6 +1,9 @@
 package glow
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Errors of the network.
 var (
@@ -31,7 +34,7 @@ var (
 	ErrSeedingDone = errors.New("seeding is done")
 	// ErrNodeGoingAway is returned by a node function to leave the session. It is not a failure, see [Node].
 	ErrNodeGoingAway = errors.New("node is going away")
-	// ErrIsolatedNodeFound is returned by [Network.Start] when a node has no links, see [IgnoreIsolatedNodes].
+	// ErrIsolatedNodeFound is returned by [Network.Start], in a [NodeError], when a node has no links, see [IgnoreIsolatedNodes].
 	ErrIsolatedNodeFound = errors.New("isolated node found")
 	// ErrNodeFunctionMissing is returned when a node is added without a function.
 	ErrNodeFunctionMissing = errors.New("node function missing")
@@ -52,3 +55,18 @@ var (
 	// ErrLinkAlreadyPaused is returned when a paused link is paused again.
 	ErrLinkAlreadyPaused = errors.New("link already paused")
 )
+
+// NodeError is returned by [Network.Start] when a node fails. It tells which node it was.
+// Use [errors.As] to get the key of the node, and [errors.Is] to check for the error returned by its function.
+type NodeError struct {
+	Node string // key of the node
+	Err  error
+}
+
+func (e *NodeError) Error() string {
+	return fmt.Sprintf("%s: %v", e.Node, e.Err)
+}
+
+func (e *NodeError) Unwrap() error {
+	return e.Err
+}

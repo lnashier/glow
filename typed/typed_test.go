@@ -160,8 +160,8 @@ func TestUntypedSender(t *testing.T) {
 		want string // part of the error
 	}{
 		{data: "text"},
-		{data: 42, want: "sink received int, want string"},
-		{data: nil, want: "sink received <nil>, want string"},
+		{data: 42, want: "sink: unexpected data type: received int, want string"},
+		{data: nil, want: "sink: unexpected data type: received <nil>, want string"},
 	} {
 		net := glow.New()
 		_, err := net.AddNode(glow.Key("raw"), glow.EmitFunc(func(_ context.Context, _ any, emit func(any)) error {

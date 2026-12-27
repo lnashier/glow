@@ -88,7 +88,7 @@ func New(opt ...NetworkOpt) *Network {
 //   - nil, if all nodes are done or the network was stopped with [Network.Stop]
 //   - [ErrGraceExceeded], if the network was stopped and [StopGracetime] was too short to process all data
 //   - the context error, if ctx is done first and [StopOnDone] is not set
-//   - the error of the node, if a node fails
+//   - a [NodeError], if a node fails
 //
 // Errors that nodes return after they were cut short are not failures. They are only logged.
 //
@@ -152,7 +152,7 @@ func (n *Network) up(r *run) error {
 				mu.Lock()
 				defer mu.Unlock()
 				if failure == nil {
-					failure = err
+					failure = &NodeError{Node: node.Key(), Err: err}
 				}
 			}
 			return err

@@ -302,11 +302,14 @@ A session is one run of the network. `Start` blocks until it ends:
 | `Stop` is called                       | `nil`                                         |
 | the grace period runs out after a stop | `ErrGraceExceeded`                            |
 | the context passed to `Start` is done  | the context error, or `nil` with `StopOnDone` |
-| a node fails                           | the error of the node                         |
+| a node fails                           | a `NodeError` with the key of the node        |
 
 `Stop` ends the session right away. With `StopGracetime`, seed nodes stop first, and the data already in the network is
 processed until the grace period runs out. `Start` returns `ErrGraceExceeded` if that happens. A network with a cycle doesn't
 end on its own, and usually takes the whole grace period to stop.
+
+The error of a node names it, such as `store: disk is full`. Use `errors.Is` to check for the error that the function has
+returned, and `errors.As` with `*glow.NodeError` to get the key of the node.
 
 A node leaves the session by returning `ErrNodeGoingAway`. Data sent to it afterwards goes to the other nodes of the same
 distributor, or is dropped. The node is back in the next session.

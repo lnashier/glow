@@ -79,3 +79,18 @@ func TestRunGraceExceeded(t *testing.T) {
 		t.Errorf("Run: %v, want %v", err, glow.ErrGraceExceeded)
 	}
 }
+
+// The key is in the error only once, even though the network adds it.
+func TestErrorNamesStep(t *testing.T) {
+	errFull := errors.New("disk is full")
+	p := pipe.New()
+	pipe.Read(p, numbers(3)).Capture(func(context.Context, int) error { return errFull }, pipe.Key("store"), pipe.Retry(1, nil))
+	err := p.Run(context.Background())
+	var failed *glow.NodeError
+	if !errors.As(err, &failed) || failed.Node != "store" || !errors.Is(err, errFull) {
+		t.Errorf("Run: %#v, want an error of store", err)
+	}
+	if got, want := err.Error(), "store: after 2 attempts: disk is full"; got != want {
+		t.Errorf("Run: %q, want %q", got, want)
+	}
+}

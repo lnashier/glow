@@ -3,7 +3,6 @@ package pipe
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 	"sync/atomic"
 
@@ -30,7 +29,7 @@ func Read[T any](p *Pipeline, f func(ctx context.Context, emit Emit[T]) error, o
 			_, err := typed.AddSource(p.net, key, func(ctx context.Context, emit Emit[T]) error {
 				m.set(busy)
 				defer m.set(idle)
-				return wrap(key, f(ctx, metered(m, emit)))
+				return f(ctx, metered(m, emit))
 			}, opt...)
 			return err
 		},
@@ -316,7 +315,7 @@ func addNode[In, Out any](p *Pipeline, key string, m *meter, f func(context.Cont
 func addTryNode[In, Out any](p *Pipeline, key string, m *meter, f func(context.Context, In, Emit[Out]) error, opt []glow.NodeOpt) error {
 	turn := make(turn, 1)
 	_, err := typed.AddNode(p.net, key, func(ctx context.Context, in In, emit Emit[Out]) error {
-		return turn.take(ctx, key, m, func() error {
+		return turn.take(ctx, m, func() error {
 			return f(ctx, in, emit)
 		})
 	}, opt...)
@@ -326,7 +325,7 @@ func addTryNode[In, Out any](p *Pipeline, key string, m *meter, f func(context.C
 func addSink[In any](p *Pipeline, key string, m *meter, f func(context.Context, In) error, opt []glow.NodeOpt) error {
 	turn := make(turn, 1)
 	_, err := typed.AddSink(p.net, key, func(ctx context.Context, in In) error {
-		return turn.take(ctx, key, m, func() error {
+		return turn.take(ctx, m, func() error {
 			return f(ctx, in)
 		})
 	}, opt...)
@@ -339,7 +338,7 @@ func addSink[In any](p *Pipeline, key string, m *meter, f func(context.Context, 
 type turn chan struct{}
 
 // take waits for the turn and calls f. Steps never form a cycle, so the turn always comes.
-func (t turn) take(ctx context.Context, key string, m *meter, f func() error) error {
+func (t turn) take(ctx context.Context, m *meter, f func() error) error {
 	select {
 	case t <- struct{}{}:
 	case <-ctx.Done():
@@ -357,13 +356,5 @@ func (t turn) take(ctx context.Context, key string, m *meter, f func() error) er
 	if err != nil && !errors.Is(err, glow.ErrNodeGoingAway) && ctx.Err() == nil {
 		m.gaveUp()
 	}
-	return wrap(key, err)
-}
-
-// wrap adds the key of the failed node to the error.
-func wrap(key string, err error) error {
-	if err == nil {
-		return nil
-	}
-	return fmt.Errorf("%s: %w", key, err)
+	return err
 }

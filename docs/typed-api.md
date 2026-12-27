@@ -47,7 +47,7 @@ takes a key: pass `node.Key()`.
 arrives, the node fails with `typed.ErrType` instead of a panic:
 
 ```
-unexpected data type: store received int, want string
+store: unexpected data type: received int, want string
 ```
 
 A nil is accepted only by a node that receives an interface type. For any other type, it is the wrong type.

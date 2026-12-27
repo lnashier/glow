@@ -2,6 +2,7 @@ package glow_test
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -168,7 +169,7 @@ func TestErrorAfterGoingAway(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := net.Start(ctx); err != context.DeadlineExceeded || ctx.Err() != nil {
+	if err := net.Start(ctx); !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
 		t.Errorf("Start: %v, want the node error", err)
 	}
 }

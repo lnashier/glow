@@ -102,7 +102,7 @@ func AddNode[In, Out any](net *glow.Network, key string, f func(ctx context.Cont
 	if f == nil {
 		return Node[In, Out]{}, glow.ErrNodeFunctionMissing
 	}
-	cast := caster[In](key)
+	cast := caster[In]()
 	r, err := add(net, key, func(ctx context.Context, data any, emit func(any)) error {
 		in, err := cast(data)
 		if err != nil {
@@ -133,7 +133,7 @@ func AddSink[In any](net *glow.Network, key string, f func(ctx context.Context, 
 	if f == nil {
 		return Sink[In]{}, glow.ErrNodeFunctionMissing
 	}
-	cast := caster[In](key)
+	cast := caster[In]()
 	r, err := add(net, key, func(ctx context.Context, data any, _ func(any)) error {
 		in, err := cast(data)
 		if err != nil {
@@ -172,7 +172,7 @@ func emitter[T any](ctx context.Context, emit func(any)) Emit[T] {
 }
 
 // caster returns a function that turns data back into its type.
-func caster[T any](key string) func(any) (T, error) {
+func caster[T any]() func(any) (T, error) {
 	want := reflect.TypeFor[T]()
 	return func(data any) (T, error) {
 		t, ok := data.(T)
@@ -180,6 +180,6 @@ func caster[T any](key string) func(any) (T, error) {
 		if ok || data == nil && want.Kind() == reflect.Interface {
 			return t, nil
 		}
-		return t, fmt.Errorf("%w: %s received %T, want %s", ErrType, key, data, want)
+		return t, fmt.Errorf("%w: received %T, want %s", ErrType, data, want)
 	}
 }

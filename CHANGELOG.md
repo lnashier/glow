@@ -8,6 +8,8 @@
   nil, so nobody could tell. Networks with cycles usually take the whole grace period to stop, so expect this error there.
 - **`Count` and `Collect` have no results when the grace period runs out**, because `Run` returns an error. They used to have
   partial ones.
+- **Errors of nodes are wrapped in `NodeError`.** `Start` used to return the error of the node function as it was. Compare
+  errors with `errors.Is` instead of `==`, and expect the key of the node in the text.
 - **Changing a running network returns `ErrNetworkRunning`.** `AddNode`, `AddLink`, `PauseLink` and the others used to wait
   until the network stopped, and blocked forever when a node function called them. Call them after `Start` has returned, not
   right after `Stop`.
@@ -19,6 +21,7 @@
 - `pipe.Batch` groups items by count and time. `pipe.BatchBy` does the same for each key.
 - `pipe.Rate` limits how many calls a step makes in a period of time.
 - `Pipeline.Stats` reports what each step has done: items in and out, retries, failures, and where its time went.
+- `NodeError` tells which node has failed.
 - `StopOnDone` stops gracefully when the context passed to `Start` or `Run` is done.
 - `StreamFunc` is a node function that is called once and reads the data itself.
 
