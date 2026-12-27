@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/lnashier/glow"
 	"github.com/lnashier/glow/help"
@@ -21,7 +22,12 @@ func Run() {
 	help.Draw(net, "bin/network.gv")
 	goarc.Up(goarc.ServiceFunc(func(starting bool) error {
 		if starting {
-			return net.Start(context.Background())
+			err := net.Start(context.Background())
+			if errors.Is(err, glow.ErrGraceExceeded) {
+				// Data goes around the loop forever, so it is never processed in time
+				return nil
+			}
+			return err
 		}
 		return net.Stop()
 	}))

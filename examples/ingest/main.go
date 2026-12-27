@@ -91,6 +91,10 @@ func supervise(ctx context.Context, logger *slog.Logger, p *pipe.Pipeline) {
 			logger.Info("pipeline has stopped")
 			return
 		}
+		if errors.Is(err, glow.ErrGraceExceeded) {
+			logger.Warn("pipeline was too slow to finish, events in progress stay in the queue")
+			return
+		}
 		if time.Since(begin) > time.Minute {
 			failures = 1 // it was fine for a while
 		}

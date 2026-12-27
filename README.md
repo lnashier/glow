@@ -174,7 +174,7 @@ p := pipe.New(glow.StopOnDone(), glow.StopGracetime(10*time.Second))
 
 ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 defer cancel()
-err := p.Run(ctx) // nil after a signal
+err := p.Run(ctx) // nil after a signal, or glow.ErrGraceExceeded if 10 seconds were not enough
 ```
 
 Without these options, a done context ends the run right away, and `Run` returns the context error. `p.Stop()` stops the
@@ -206,12 +206,14 @@ see how much data has passed between the steps.
 
 - **Check what `emit` returns.** It returns false when the pipeline is stopping. A `Read` function that ignores both `emit`
   and its context keeps `Run` from returning, even after the grace period.
-- **Don't emit after your function has returned.** Wait for the goroutines you start. A late `emit` can panic.
+- **Don't emit after your function has returned.** Wait for the goroutines you start. An item emitted late may be
+  dropped.
 - **Don't change shared data.** Every step that uses a stream receives the same values, not copies. Copy a slice, map or
   pointer before changing it, including the slices made by `Batch`.
 - **The slowest branch sets the pace.** When two steps use the same stream, the faster one waits for the slower one.
 - **Close resources after `Run` returns, not after `Stop` returns.** Functions can still be running when `Stop` returns.
-- **Allow enough grace time.** When the grace period runs out, items in progress are dropped, and `Run` still returns nil.
+- **Allow enough grace time.** When the grace period runs out, items in progress are dropped, and `Run` returns
+  `glow.ErrGraceExceeded`.
 - **Don't use `Collect` in a service.** It keeps every item in memory until the run ends.
 
 ## Networks
@@ -294,16 +296,17 @@ ones that add nodes and links, wait for the session to end. Calling them from a 
 
 A session is one run of the network. `Start` blocks until it ends:
 
-| The session ends when                 | `Start` returns                               |
-|---------------------------------------|-----------------------------------------------|
-| all nodes are done                    | `nil`                                         |
-| `Stop` is called                      | `nil`                                         |
-| the context passed to `Start` is done | the context error, or `nil` with `StopOnDone` |
-| a node fails                          | the error of the node                         |
+| The session ends when                  | `Start` returns                               |
+|----------------------------------------|-----------------------------------------------|
+| all nodes are done                     | `nil`                                         |
+| `Stop` is called                       | `nil`                                         |
+| the grace period runs out after a stop | `ErrGraceExceeded`                            |
+| the context passed to `Start` is done  | the context error, or `nil` with `StopOnDone` |
+| a node fails                           | the error of the node                         |
 
 `Stop` ends the session right away. With `StopGracetime`, seed nodes stop first, and the data already in the network is
-processed until the grace period runs out. A network with a cycle doesn't end on its own, and usually takes the whole grace
-period to stop.
+processed until the grace period runs out. `Start` returns `ErrGraceExceeded` if that happens. A network with a cycle doesn't
+end on its own, and usually takes the whole grace period to stop.
 
 A node leaves the session by returning `ErrNodeGoingAway`. Data sent to it afterwards goes to the other nodes of the same
 distributor, or is dropped. The node is back in the next session.

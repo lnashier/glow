@@ -30,7 +30,8 @@ var ErrType = errors.New("unexpected data type")
 
 // Emit sends an item to the connected nodes. It returns false when the function should stop emitting and return.
 //
-// Don't call it after the function of the node has returned. Wait for the goroutines that the function has started.
+// Don't call it after the function of the node has returned, the item may be dropped. Wait for the goroutines that the
+// function has started.
 type Emit[T any] = func(T) bool
 
 // Sender is a node that sends items of type T: a [Source] or a [Node].

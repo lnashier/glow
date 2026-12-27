@@ -386,8 +386,8 @@ func TestStopGracetimeDeadline(t *testing.T) {
 	if took := time.Since(begin); took < grace || took > 3*time.Second {
 		t.Errorf("Stop took %s, want about %s", took, grace)
 	}
-	if err := wait(t, done); err != nil {
-		t.Error(err)
+	if err := wait(t, done); !errors.Is(err, glow.ErrGraceExceeded) {
+		t.Errorf("Start: %v, want %v", err, glow.ErrGraceExceeded)
 	}
 }
 

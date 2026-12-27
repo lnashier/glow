@@ -27,6 +27,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -48,7 +49,8 @@ var (
 
 // Emit sends an item to the next steps. It returns false when the step should stop emitting and return.
 //
-// Don't call it after the function of the step has returned. Wait for the goroutines that the function has started.
+// Don't call it after the function of the step has returned, the item may be dropped. Wait for the goroutines that the
+// function has started.
 type Emit[T any] = typed.Emit[T]
 
 // Pipeline is a set of connected steps. Create one with [New], add steps starting with [Read], then call [Pipeline.Run].
@@ -295,8 +297,19 @@ func (p *Pipeline) build() ([]*step, error) {
 	}
 
 	for _, s := range p.steps {
-		for _, up := range s.upstream {
+		for i, up := range s.upstream {
 			from := up.nodes()
+			if slices.Contains(s.upstream[:i], up) {
+				// Merge has got the same stream more than once. Two nodes can have only one link,
+				// so one more node is needed to send the data again.
+				again := fmt.Sprintf("%s-again%d", s.key, i)
+				_, err := p.net.AddNode(glow.Key(again), glow.EmitFunc(forward))
+				check(again, err)
+				for _, key := range from {
+					check(again, p.net.AddLink(key, again))
+				}
+				from = []string{again}
+			}
 			if s.replicas > 1 && up.consumers > 1 {
 				// Upstream step sends all of its data to every consumer,
 				// so one more node is needed to share it between the replicas.

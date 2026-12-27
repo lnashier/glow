@@ -41,7 +41,7 @@ func IgnoreIsolatedNodes() NetworkOpt {
 // StopGracetime gives the network up to t to process the data in progress when it is stopped.
 // By default, [Network.Stop] drops that data.
 //
-// When the grace period runs out, the remaining data is dropped, and [Network.Start] still returns nil.
+// When the grace period runs out, the remaining data is dropped, and [Network.Start] returns [ErrGraceExceeded].
 func StopGracetime(t time.Duration) NetworkOpt {
 	return func(n *Network) {
 		n.stopGracetime = t
@@ -49,7 +49,7 @@ func StopGracetime(t time.Duration) NetworkOpt {
 }
 
 // StopOnDone stops the network gracefully when the context passed to [Network.Start] is done, as if [Network.Stop] was
-// called. Start then returns nil. It works well with [os/signal.NotifyContext].
+// called. Start then returns nil, or [ErrGraceExceeded]. It works well with [os/signal.NotifyContext].
 //
 // By default, a done context ends the session right away, and Start returns the context error.
 //
@@ -86,8 +86,11 @@ func New(opt ...NetworkOpt) *Network {
 //
 // It returns:
 //   - nil, if all nodes are done or the network was stopped with [Network.Stop]
+//   - [ErrGraceExceeded], if the network was stopped and [StopGracetime] was too short to process all data
 //   - the context error, if ctx is done first and [StopOnDone] is not set
 //   - the error of the node, if a node fails
+//
+// Errors that nodes return after they were cut short are not failures. They are only logged.
 //
 // When ctx is done, the session ends right away, without a grace period, unless [StopOnDone] is set.
 func (n *Network) Start(ctx context.Context) error {
@@ -113,22 +116,21 @@ func (n *Network) Start(ctx context.Context) error {
 	}
 
 	err := n.up(r)
-	forced := r.ctx.Err() != nil
-	stopped := n.session.end(r)
+	cutShort := r.ctx.Err() != nil
+	stopped, graceExceeded := n.session.end(r)
 
 	switch {
-	case stopped && forced && errors.Is(err, context.Canceled):
-		// nodes may return the context error when they are told to stop
-		return nil
 	case err != nil:
 		return err
-	case !stopped:
-		return runCtx.Err()
+	case stopped && cutShort && graceExceeded:
+		return ErrGraceExceeded
+	case stopped:
+		return nil
 	}
-	return nil
+	return runCtx.Err()
 }
 
-// up runs all nodes and waits for them.
+// up runs all nodes and waits for them. It returns the first failure.
 func (n *Network) up(r *run) error {
 	n.refreshNodes()
 
@@ -141,18 +143,28 @@ func (n *Network) up(r *run) error {
 
 	wg, netCtx := errgroup.WithContext(r.ctx)
 
+	var mu sync.Mutex
+	var failure error
 	for _, node := range nodes {
 		wg.Go(func() error {
-			return n.nodeUp(netCtx, r, node)
+			err := n.nodeUp(netCtx, r, node)
+			if err != nil && !errors.Is(err, errCutShort) {
+				mu.Lock()
+				defer mu.Unlock()
+				if failure == nil {
+					failure = err
+				}
+			}
+			return err
 		})
 	}
 
-	err := wg.Wait()
+	_ = wg.Wait()
 	// Links are left open by nodes that didn't finish their work
 	for _, node := range nodes {
 		n.closeEgress(node)
 	}
-	return err
+	return failure
 }
 
 // Stop ends the current session.

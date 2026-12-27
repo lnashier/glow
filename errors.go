@@ -6,6 +6,9 @@ import "errors"
 var (
 	// ErrEmptyNetwork is returned by [Network.Start] when the network has no nodes.
 	ErrEmptyNetwork = errors.New("network is empty")
+	// ErrGraceExceeded is returned by [Network.Start] when the network was stopped, and the grace period ran out before all
+	// data was processed. The remaining data was dropped. See [StopGracetime].
+	ErrGraceExceeded = errors.New("grace period exceeded")
 	// ErrNetworkNeedPurging is not returned anymore.
 	//
 	// Deprecated: Removed links can be added back without purging.
@@ -40,6 +43,8 @@ var (
 	ErrLinkNotFound = errors.New("link not found")
 	// ErrLinkAlreadyExists is returned when the nodes are already connected.
 	ErrLinkAlreadyExists = errors.New("link already exists")
+	// ErrBadLinkSize is returned when the size of a link is negative, see [Size].
+	ErrBadLinkSize = errors.New("link size must not be negative")
 	// ErrCyclesNotAllowed is returned when a link would close a cycle, see [PreventCycles].
 	ErrCyclesNotAllowed = errors.New("cycles not allowed")
 	// ErrLinkAlreadyPaused is returned when a paused link is paused again.

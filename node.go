@@ -123,7 +123,7 @@ func BasicFunc(f func(ctx context.Context, data any) (any, error)) NodeOpt {
 // On a seed node, f is called once, with nil data, and the node is done when it returns. It should return when its
 // context is done.
 //
-// Don't call emit after f has returned. Wait for the goroutines that f has started.
+// Don't call emit after f has returned, the data may be dropped. Wait for the goroutines that f has started.
 func EmitFunc(f func(ctx context.Context, data any, emit func(any)) error) NodeOpt {
 	return func(n *Node) {
 		n.ef = f
@@ -345,7 +345,7 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 
 	switch {
 	case node.sf != nil:
-		if err := n.streamUp(ctx, node, ingress, egress, abandon); err != nil {
+		if err := n.streamUp(ctx, r, node, ingress, egress, abandon); err != nil {
 			return err
 		}
 		closeEgress()
@@ -381,9 +381,13 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 			}
 		}
 
-		nf = n.wrap(node, nf)
+		nf = n.wrap(r, node, nf)
 		nodeWg, nodeCtx := errgroup.WithContext(ctx)
 		nodeDataCh := make(chan any)
+		// emitCtx is done when the function has returned, data emitted after that is dropped
+		emitCtx, returned := context.WithCancel(nodeCtx)
+		defer returned()
+		emitDone := emitCtx.Done()
 
 		// The function is told to stop when seeding stops, but the data it has already produced is still sent.
 		seedingCtx, seedingCancel := context.WithCancel(nodeCtx)
@@ -392,13 +396,13 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 
 		nodeWg.Go(func() error {
 			// A seed node has no incoming data to pass to the function.
+			defer returned()
 			nodeErr := nf(seedingCtx, nil, func(nodeData any) {
 				select {
-				case <-nodeCtx.Done():
+				case <-emitDone:
 				case nodeDataCh <- nodeData:
 				}
 			})
-			close(nodeDataCh)
 			if errors.Is(nodeErr, context.Canceled) && r.seedCtx.Err() != nil && nodeCtx.Err() == nil {
 				// Stopping is not a failure
 				return nil
@@ -409,12 +413,9 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 		nodeWg.Go(func() error {
 			for {
 				select {
-				case <-nodeCtx.Done():
+				case <-emitDone:
 					return nil
-				case nodeData, ok := <-nodeDataCh:
-					if !ok {
-						return nil
-					}
+				case nodeData := <-nodeDataCh:
 					if !n.send(ctx, node, egress, nodeData) {
 						return nil
 					}
@@ -448,31 +449,33 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 			}
 		}
 
-		nf = n.wrap(node, nf)
+		nf = n.wrap(r, node, nf)
 		nodeWg, nodeCtx := errgroup.WithContext(ctx)
 
 		for _, ingressLink := range ingress {
 			nodeWg.Go(func() error {
 				inDataWg, inDataCtx := errgroup.WithContext(nodeCtx)
 				nodeDataCh := make(chan any)
+				// emitCtx is done after the last call, data emitted after that is dropped
+				emitCtx, finished := context.WithCancel(inDataCtx)
+				defer finished()
+				emitDone := emitCtx.Done()
 
 				inDataWg.Go(func() error {
+					defer finished()
 					for {
 						select {
 						case <-departed:
-							close(nodeDataCh)
 							return ErrNodeGoingAway
 						default:
 						}
 						select {
 						case <-departed:
-							close(nodeDataCh)
 							return ErrNodeGoingAway
 						case <-inDataCtx.Done():
 							return nil
 						case inData, ok := <-ingressLink.ch.data:
 							if !ok {
-								close(nodeDataCh)
 								return nil
 							}
 							ingressLink.tally.Add(1)
@@ -480,12 +483,11 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 
 							nodeErr := nf(inDataCtx, inData, func(nodeData any) {
 								select {
-								case <-inDataCtx.Done():
+								case <-emitDone:
 								case nodeDataCh <- nodeData:
 								}
 							})
 							if nodeErr != nil {
-								close(nodeDataCh)
 								return nodeErr
 							}
 						}
@@ -495,13 +497,9 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 				inDataWg.Go(func() error {
 					for {
 						select {
-						case <-inDataCtx.Done():
+						case <-emitDone:
 							return nil
-						case nodeData, ok := <-nodeDataCh:
-							if !ok {
-								return nil
-							}
-
+						case nodeData := <-nodeDataCh:
 							if !n.send(nodeCtx, node, egress, nodeData) {
 								return nil
 							}
@@ -544,7 +542,7 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 			}
 		}
 
-		nf = n.wrap(node, nf)
+		nf = n.wrap(r, node, nf)
 		nodeWg, nodeCtx := errgroup.WithContext(ctx)
 
 		for _, ingressLink := range ingress {
@@ -597,7 +595,7 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 
 // streamUp runs a node that has a StreamFunc.
 // It calls abandon for the incoming links that are still open when the node goes away.
-func (n *Network) streamUp(ctx context.Context, node *Node, ingress, egress []*Link, abandon func(*Link)) error {
+func (n *Network) streamUp(ctx context.Context, r *run, node *Node, ingress, egress []*Link, abandon func(*Link)) error {
 	n.log.Debug("node is up", "node", node.Key(), "role", "stream", "ingress", len(ingress), "egress", len(egress))
 	defer n.log.Debug("node is down", "node", node.Key())
 
@@ -641,13 +639,17 @@ func (n *Network) streamUp(ctx context.Context, node *Node, ingress, egress []*L
 		return nil
 	})
 
-	f := n.wrap(node, func(ctx context.Context, _ any, emit func(any)) error {
+	f := n.wrap(r, node, func(ctx context.Context, _ any, emit func(any)) error {
 		return node.sf(ctx, in, emit)
 	})
 	nodeWg.Go(func() error {
 		defer close(returned)
+		out := newOutlet(nodeCtx)
+		defer out.close()
 		err := f(nodeCtx, nil, func(data any) {
-			n.send(nodeCtx, node, egress, data)
+			out.send(func(ctx context.Context) {
+				n.send(ctx, node, egress, data)
+			})
 		})
 		if errors.Is(err, ErrNodeGoingAway) {
 			n.log.Debug("node is going away", "node", node.Key())
@@ -661,6 +663,47 @@ func (n *Network) streamUp(ctx context.Context, node *Node, ingress, egress []*L
 		return err
 	}
 	return nil
+}
+
+// outlet lets a function send data directly to the links, but only until it is closed.
+// Links are closed after that, and sending over a closed link would crash the process.
+type outlet struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	mu      sync.Mutex
+	closed  bool
+	sending sync.WaitGroup
+}
+
+func newOutlet(ctx context.Context) *outlet {
+	o := &outlet{}
+	o.ctx, o.cancel = context.WithCancel(ctx)
+	return o
+}
+
+// send calls f, or does nothing if the outlet is closed.
+func (o *outlet) send(f func(context.Context)) {
+	o.mu.Lock()
+	if o.closed {
+		o.mu.Unlock()
+		return
+	}
+	o.sending.Add(1)
+	o.mu.Unlock()
+
+	defer o.sending.Done()
+	f(o.ctx)
+}
+
+// close drops the data that is still being sent, and waits until nothing uses the links.
+func (o *outlet) close() {
+	o.mu.Lock()
+	o.closed = true
+	o.mu.Unlock()
+
+	o.cancel()
+	o.sending.Wait()
 }
 
 // send passes data to the next nodes. It returns false if ctx is done first.

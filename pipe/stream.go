@@ -38,6 +38,7 @@ func Read[T any](p *Pipeline, f func(ctx context.Context, emit Emit[T]) error, o
 }
 
 // Merge joins streams of the same type. Items of one stream stay in order, but there is no order between streams.
+// If a stream is given more than once, its items are sent that many times.
 func Merge[T any](first Stream[T], more ...Stream[T]) Stream[T] {
 	p := first.p
 	upstream := []*step{first.step}

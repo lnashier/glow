@@ -2,6 +2,15 @@
 
 ## v0.5.0 (unreleased)
 
+### Before upgrading
+
+- **`Start` and `Run` return `ErrGraceExceeded` when the grace period runs out** and data was dropped. They used to return
+  nil, so nobody could tell. Networks with cycles usually take the whole grace period to stop, so expect this error there.
+- **`Count` and `Collect` have no results when the grace period runs out**, because `Run` returns an error. They used to have
+  partial ones.
+- **Errors caused by stopping are ignored.** When a run is cut short, a function may return an error only because its context
+  is done, such as `signal: killed`. `Start` and `Run` now return nil after `Stop`, or the context error, instead.
+
 ### Added
 
 - `pipe.Batch` groups items by count and time. `pipe.BatchBy` does the same for each key.
@@ -12,6 +21,9 @@
 
 ### Fixed
 
+- Emitting after a node function has returned could crash the process. The late data is dropped now.
+- `pipe.Merge` failed when it got the same stream more than once. The items are sent once for each time.
+- `AddLink` panicked on a negative `Size`. It returns `ErrBadLinkSize` now.
 - Pipelines with replicas could hang in tests that use `testing/synctest`.
 
 ## v0.4.0 (2026-12-26)

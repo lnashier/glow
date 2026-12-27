@@ -2,6 +2,7 @@ package glow
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"slices"
@@ -47,11 +48,21 @@ func Middleware(mw ...func(node string, next NodeFunc) NodeFunc) NetworkOpt {
 	}
 }
 
-func (n *Network) wrap(node *Node, f NodeFunc) NodeFunc {
+// wrap adds the middleware to the function of the node.
+//
+// It also replaces errors returned after the run was cut short with errCutShort. They are a result of that, not failures.
+func (n *Network) wrap(r *run, node *Node, f NodeFunc) NodeFunc {
 	for _, mw := range slices.Backward(n.middleware) {
 		f = mw(node.Key(), f)
 	}
-	return f
+	return func(ctx context.Context, data any, emit func(any)) error {
+		err := f(ctx, data, emit)
+		if err == nil || r.ctx.Err() == nil || errors.Is(err, ErrNodeGoingAway) || errors.Is(err, ErrSeedingDone) {
+			return err
+		}
+		n.log.Debug("error after the end is ignored", "node", node.Key(), "err", err)
+		return errCutShort
+	}
 }
 
 // logData logs a message about data. It runs for every item, so it prepares nothing unless the message is logged.

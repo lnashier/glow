@@ -52,7 +52,8 @@ to a queue. `TryCapture` returns only the failed items, as there are no results.
 You can't forget about failed items by accident. The compiler complains about an unused variable, and `Run` returns
 `ErrUnusedStream` for a stream that goes nowhere.
 
-When the run ends early, items that were still in progress are in neither stream.
+When the run ends early, items that were still in progress are in neither stream. After a stop with a grace period, `Run`
+returns `glow.ErrGraceExceeded` if there were any.
 
 ## Count failures
 

@@ -52,6 +52,8 @@ func Batch[T any](s Stream[T], size int, wait time.Duration, opt ...StepOpt) Str
 //
 // At most [MaxOpen] batches are open at the same time. When one more is needed, the oldest one is sent early.
 //
+// Keys are compared like map keys. NaN is never equal to another key, so each one gets its own batch.
+//
 // Items with the same key stay in order, unless the step has [Replicas]: each replica fills its own batches.
 func BatchBy[T any, K comparable](s Stream[T], key func(in T) K, size int, wait time.Duration, opt ...StepOpt) Stream[KeyBatch[K, T]] {
 	st := &step{maxOpen: defaultMaxOpen, keyed: true}
@@ -163,7 +165,10 @@ func (b *batcher[K, T]) add(key K, data T) {
 			b.send(b.order.Front())
 		}
 		e = b.order.PushBack(&openBatch[K, T]{KeyBatch: KeyBatch[K, T]{Key: key}, begin: time.Now()})
-		b.open[key] = e
+		if key == key {
+			// NaN is not equal to itself, so it could not be deleted from the map. Each one gets its own batch.
+			b.open[key] = e
+		}
 	}
 	batch := e.Value.(*openBatch[K, T])
 	batch.Items = append(batch.Items, data)

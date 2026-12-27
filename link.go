@@ -68,6 +68,7 @@ func (l *Link) apply(opt ...LinkOpt) {
 }
 
 // Size gives the link a buffer of k items. By default, the sender waits until the receiver takes the item.
+// [Network.AddLink] returns [ErrBadLinkSize] if k is negative.
 //
 // All outgoing links of a [Distributor] share one buffer, and only the size set for the first link counts.
 func Size(k int) LinkOpt {
@@ -121,6 +122,12 @@ func (l *Link) Uptime() time.Duration {
 //
 // If the network is running, AddLink waits for the session to end.
 func (n *Network) AddLink(from, to string, opt ...LinkOpt) error {
+	link := &Link{}
+	link.apply(opt...)
+	if link.size < 0 {
+		return ErrBadLinkSize
+	}
+
 	// Fail early, without waiting for the session in progress
 	n.mu.RLock()
 	err := n.canLink(from, to)
@@ -142,19 +149,15 @@ func (n *Network) AddLink(from, to string, opt ...LinkOpt) error {
 	}
 
 	// Replace a removed link, as if the network was purged
-	if link, _ := n.link(from, to); link != nil {
-		if err = n.removeLink(link); err != nil {
+	if old, _ := n.link(from, to); old != nil {
+		if err = n.removeLink(old); err != nil {
 			return err
 		}
 	}
 
 	xNode, yNode := n.nodes[from], n.nodes[to]
 
-	link := &Link{
-		x: xNode,
-		y: yNode,
-	}
-	link.apply(opt...)
+	link.x, link.y = xNode, yNode
 
 	if xNode.distributor {
 		// All outgoing links of a distributor share one channel
