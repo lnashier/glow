@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"os/exec"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -51,6 +53,19 @@ func stopAfter[T any](p *pipe.Pipeline, n int, f func(context.Context, T)) func(
 
 func withGrace() *pipe.Pipeline {
 	return pipe.New(glow.StopGracetime(time.Minute))
+}
+
+// Queues depend on pipe, never the other way around.
+func TestPipeKnowsNoQueue(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", ".").Output()
+	if err != nil {
+		t.Skip("go list doesn't work here:", err)
+	}
+	for dep := range strings.Lines(string(out)) {
+		if strings.Contains(dep, "glow/pipe/") {
+			t.Errorf("pipe imports %s", dep)
+		}
+	}
 }
 
 func TestDecode(t *testing.T) {

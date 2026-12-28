@@ -1,0 +1,191 @@
+# Queues
+
+A pipeline can read from any queue. Glow knows only the interface `pipe.Queue`, and package `pipe` doesn't import any
+implementation. You choose the queue, and you can write your own.
+
+| Package            | What it is for                                                                                |
+|--------------------|-----------------------------------------------------------------------------------------------|
+| `pipe/memqueue`    | Tests. The messages are lost with the process.                                                |
+| `pipe/diskqueue`   | One process, without a server. Messages are kept on the local disk and survive a crash.       |
+| Your own           | Everything else, such as a hosted queue, a message broker or a database that several machines share. |
+
+What happens to an item once it is in a pipeline is explained in the [guide to acknowledgements](acknowledgements.md).
+
+## Bring your own queue
+
+You need a type with two methods:
+
+```go
+type Queue interface {
+	Publish(ctx context.Context, messages ...Message) error
+	Receive(ctx context.Context, emit func(Delivery[Message]) bool) error
+}
+```
+
+If you only read from the queue, `Receive` is enough. That makes it a `Source`, which `Consume` accepts as well.
+
+The code below is from a [complete example](../examples/ownqueue/README.md). It adapts a service that works like most hosted
+queues: you lease a message for a while, and it is delivered again unless you delete it by then.
+
+### 1. Publish
+
+```go
+func (a *Adapter) Publish(ctx context.Context, messages ...pipe.Message) error {
+	for batch := range slices.Chunk(messages, maxBatch) {
+		if err := a.service.Send(ctx, batch); err != nil {
+			return fmt.Errorf("send: %w", err)
+		}
+	}
+	return nil
+}
+```
+
+- **Return nil only when all the messages are safe.** The item is acknowledged to its source right after that.
+- If you return an error, some messages may be stored anyway. They are published again with the same IDs.
+- Return `pipe.ErrQueueFull` when there is no room now, but may be later. `Through` waits then. Any other error ends the run,
+  unless the step uses `Retry`.
+- Store the ID, the key, the headers and the body. If the ID is empty, set one that is never used again, such as
+  `rand.Text()`.
+- It is called concurrently, and must not keep the body or the headers after it has returned.
+
+### 2. Receive
+
+```go
+func (a *Adapter) Receive(ctx context.Context, emit func(pipe.Delivery[pipe.Message]) bool) error {
+	for {
+		leases, err := a.service.Lease(ctx, maxBatch, leaseFor)
+		if ctx.Err() != nil {
+			return nil // told to stop, which is not an error
+		}
+		if err != nil {
+			return fmt.Errorf("lease: %w", err)
+		}
+		held := make([]*held, len(leases))
+		for i, l := range leases {
+			held[i] = a.hold(l) // see the next step
+		}
+		for i, h := range held {
+			if !emit(pipe.Delivery[pipe.Message]{
+				Item:    h.lease.Message,
+				ID:      h.lease.Message.ID,
+				Attempt: h.lease.Deliveries,
+				Ack:     h.ack,
+				Release: h.release,
+			}) {
+				// This message and the ones after it still belong to the service
+				for _, h := range held[i:] {
+					_ = h.release(context.WithoutCancel(ctx), pipe.Redelivery{})
+				}
+				return nil
+			}
+		}
+	}
+}
+```
+
+- **Return when `ctx` is done**, and when `emit` returns false. Messages that were not accepted still belong to the queue.
+- `emit` waits until there is room in the pipeline, and that can take long.
+- An error ends the run. To survive a short outage, try again a few times here, or start the pipeline again as the
+  [ingest example](../examples/ingest/README.md) does.
+- With `Replicas`, `Receive` is called several times at once. Each message must go to only one of the callers.
+- Set `Attempt` if the queue counts deliveries, starting with 1. `MaxDeliveries` needs it.
+
+### 3. Keep messages while they are in progress
+
+**This is the part that is easy to forget.** A message is in progress until `Ack` or `Release` is called, and that can be long
+after `Receive` has returned. If the queue has a timeout, extend it until then:
+
+```go
+func (a *Adapter) hold(l Lease) *held {
+	ctx, cancel := context.WithCancel(context.Background()) // not the context of Receive
+	h := &held{service: a.service, lease: l, stop: cancel}
+	h.stopped.Go(func() {
+		ticker := time.NewTicker(leaseFor / 4)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				_ = h.service.Extend(ctx, l.Receipt, leaseFor)
+			}
+		}
+	})
+	return h
+}
+```
+
+If the process crashes, nobody extends the lease, and the message is delivered again. That is what makes the pipeline safe.
+
+### 4. Ack and Release
+
+```go
+func (h *held) ack(ctx context.Context) error {
+	h.letGo() // stops extending the lease
+	return h.service.Delete(ctx, h.lease.Receipt)
+}
+
+func (h *held) release(ctx context.Context, r pipe.Redelivery) error {
+	h.letGo()
+	return h.service.Extend(ctx, h.lease.Receipt, r.After)
+}
+```
+
+- Exactly one of them is called, once for each accepted message, and before `Run` returns. Don't close the connection before.
+- Calls are concurrent. If the service accepts many messages at once, you can group them.
+- If a call returns an error, it is counted as `AckFailed` in `Stats`. The message has to be delivered again then.
+- `After` and `Uncounted` are requests. If your queue can't wait, or counts every delivery, ignore them.
+
+### 5. Test it
+
+```go
+func TestAdapter(t *testing.T) {
+	queuetest.Run(t, func(t *testing.T) pipe.Queue { return newEmptyQueue(t) })
+}
+```
+
+Package `queuetest` checks everything above that can be checked from outside, also with a pipeline that fails and stops again
+and again. Each test needs an empty queue. Use a timeout of at least a few seconds for messages in progress.
+
+### Other kinds of queues
+
+- **A queue that acknowledges a position, not a message**, such as a partition of a log. Remember which messages are done, and
+  move the position only up to the first one that isn't. To release a message, keep it in the adapter and emit it again.
+- **A database table.** Mark a row with the time until which it is leased, in the same statement that selects it, so that two
+  processes can't get the same one. Deleting the row is `Ack`.
+- **A queue that deletes a message when it is delivered.** It can't be used without losing messages in a crash.
+
+## Keep messages on the local disk
+
+```go
+queue, err := diskqueue.Open("/var/lib/orders", diskqueue.MaxBytes(10<<30))
+if err != nil {
+	return err
+}
+defer queue.Close() // after Run has returned
+```
+
+`diskqueue` needs no server and no other packages. Use it when your program receives something that nobody can send again, such as
+an HTTP request, or to keep the result of an expensive step with `Through`.
+
+- **A message is safe when `Publish` returns nil.** It survives a crash of the process and of the machine, but not the loss of
+  the disk.
+- **Publish many messages at once, or from many goroutines.** Each call waits until the disk has stored the data, and calls made
+  at the same time share that wait. On an Apple M1 Max we measured about 200 messages per second one by one, and 100,000 in
+  groups of 1000. `Through` groups them for you.
+- **One process at a time.** `Open` returns `ErrInUse` otherwise.
+- **Linux, macOS and Windows**, and only on a local disk. On other systems, `Open` returns an error. After a loss of power,
+  Windows gives weaker guarantees for the names of new files, so prefer Linux or macOS where that matters.
+- Space is limited with `MaxBytes`. `Publish` returns `pipe.ErrQueueFull` at once when there is none.
+- Memory is used for every message in the queue, about 100 bytes, but not for its content.
+
+**When the disk fails** to store data, all calls return `ErrFailed` until the queue is opened again. **When stored data is
+damaged**, `Open` returns a `DamagedError` with the place. The option `SkipDamaged` goes on without the damaged messages, reports
+them, and keeps a copy of the file. Damage in the last group of messages looks the same as a crash while writing, so these
+messages are dropped without an error.
+
+## Design notes
+
+- **Glow has no adapters for particular products.** They would bring their dependencies, and somebody would have to follow the
+  releases of each product. The interface is small enough to write one yourself.
+- **The interface has only what every queue can do.** Anything a queue may not support is a request, not a requirement.

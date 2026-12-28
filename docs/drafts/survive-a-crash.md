@@ -1,6 +1,6 @@
 # Plan: survive a crash
 
-Status: approved on 2026-12-27, steps 0 to 3 are built.
+Status: approved on 2026-12-27, all steps are built.
 
 ## Summary
 
@@ -172,7 +172,7 @@ An item that was delivered more than 10 times goes to the second stream. Without
 so forever. Use it right after `Consume`, before any step that could crash.
 
 - **It needs a source that counts.** If `Attempt` is 0, the run ends with an error, as the limit would never have an effect.
-- **A crash counts for every item in progress**, as nobody can know which one caused it. Healthy items can reach the limit after
+- **A crash counts for every item in progress**, and for one that waits for room, as nobody can know which one caused it. Healthy items can reach the limit after
   many crashes in a row, so don't set it too low, and store the exhausted items to publish them again. Stopping or
   a failure of another item doesn't count, if the source supports `Uncounted`. Some queues always count.
 
@@ -195,7 +195,7 @@ Some sources can't deliver an item twice, such as an HTTP handler. Store the ite
 ### Usage
 
 ```go
-queue, err := diskqueue.Open("/var/lib/orders", diskqueue.Options{MaxBytes: 10 << 30})
+queue, err := diskqueue.Open("/var/lib/orders", diskqueue.MaxBytes(10<<30))
 // handle err
 defer queue.Close()
 
@@ -229,7 +229,7 @@ type Message struct {
 If `Publish` returns an error, some of the messages may be stored anyway. Publish them again with the same IDs. A queue doesn't
 have to remove copies, but they have the same ID, so an insert with that ID stays safe.
 
-This is the same interface that the plan for several machines needs. Replacing the disk queue with a
+This is the same interface that the [plan for several machines](several-machines.md) needs. Replacing the disk queue with a
 shared one is then a change of one line.
 
 ### Saving the result of a step
@@ -268,7 +268,8 @@ An append-only log, split into files, using only the standard library.
   survives a crash. These writes are not synced: they survive a crash of the process, and after a crash of the machine an item
   is at worst delivered or counted once more or less.
 - A file is deleted once everything in it is acknowledged. If only a few items are left in an old file, they are copied to the
-  end of the log and synced first, so one stuck item can't fill the disk.
+  end of the log and synced first, so one stuck item can't fill the disk. The old state says that there is a copy, because after
+  a crash both can be there.
 
 **When something goes wrong**
 
@@ -276,16 +277,15 @@ An append-only log, split into files, using only the standard library.
 |--------------------------------------|--------------------------------------------------------------------------------------------------|
 | `MaxBytes` is reached, or the disk is full | `Publish` returns `pipe.ErrQueueFull` at once, so an HTTP handler can answer 503. A half-written record is removed. |
 | A sync fails                         | `Publish` fails, also for all calls sharing the sync, and so does everything after it until the queue is opened again. Trying the sync again is not safe, as the system may have dropped the data. |
-| Bad record in the last group written | It was never confirmed to the caller. `Open` drops that group from the bad record on.            |
+| Bad record in the last group written | Usually it was never confirmed to the caller. `Open` drops that group from the bad record on. Damage to a confirmed group looks the same, so there it goes unnoticed. |
 | Bad record before a later group      | Stored data is damaged, as a group is only written after the previous one was synced. `Open` returns `ErrDamaged` with the file and position. With the option `SkipDamaged`, it goes on after the damage and reports what was skipped. |
 | Opened twice                         | `Open` returns an error. The lock on the directory ends with the process, also after a crash.    |
 
 **Limits**
 
 - One process at a time, on a local disk. File locks and syncs are not reliable on network drives.
-- Linux and macOS first. Locks and deleting open files work differently on Windows, so the package compiles there, but `Open`
-  returns an error. Everything else in Glow builds for Windows, and the queue in memory can be used for development. Windows
-  can follow when someone needs it, together with a CI job.
+- Linux, macOS and Windows. On other systems, `Open` returns an error. Windows can't sync a directory, so there the queue
+  renames files with a write-through, which is weaker after a loss of power.
 - It protects from a crash of the process or the machine, but not from losing the disk. Use a shared queue for that.
 
 Sharing syncs is not optional. Measured on an Apple M1 Max with records of 1 KB:
@@ -325,7 +325,7 @@ Each step can be released on its own.
 | 1 | `Source`, `Consume`, `MaxInFlight`, `Redeliver`, counters in every step, ending a run  | Large  | Random pipelines, with failures and all ways to end a run, show no early, missing or double `Ack` or `Release`, and none hangs. The cost is measured. |
 | 2 | `DeliveryOf` with an ID for each item, `MaxDeliveries`, metrics                        | Medium | The ingest example uses `Consume`, without receipts and the delete step. Events it can't price or store for now are still delivered again. |
 | 3 | `Queue`, `Decode`, `Through`, codecs, a queue in memory, tests for any queue            | Medium | The queue in memory passes the tests. A copy published by `Through` has the ID of the original. |
-| 4 | `diskqueue`                                                                            | Large  | It passes the same tests. Killing the process at random moments, 1000 times, loses no published item, and an item that always crashes the process ends up in `exhausted`. Full disks, failed syncs and damaged files are tested too. CI runs the tests on Linux and macOS, and builds everything for Windows. |
+| 4 | `diskqueue`                                                                            | Large  | It passes the same tests. Killing the process at random moments, 1000 times, loses no published item, and an item that always crashes the process ends up in `exhausted`. Full disks, failed syncs and damaged files are tested too. CI runs the tests on Linux, macOS and Windows. |
 
 Step 1 can start from the random tests that `pipe` already has.
 
@@ -348,4 +348,4 @@ Made on 2026-12-27.
 | `Consume`, or an option of `Read`?           | `Consume`.                                              | `Read` has no place for `Ack`, and the name shows which pipelines are crash-safe. |
 | Where does the disk queue live?              | In this repository, as the package `diskqueue`.         | It needs no dependencies, and is compiled only by those who import it. |
 | Does a late emit end the run?                | With `Consume`, if the function returned no error. Otherwise it is counted. | Data would be lost while the pipeline looks healthy. |
-| Can the disk queue start without Windows?    | Yes, with Linux and macOS.                              | We should not promise safety that is not tested.                       |
+| Can the disk queue start without Windows?    | It could, but Windows was added before the first release. | CI runs the same crash tests there.                                   |

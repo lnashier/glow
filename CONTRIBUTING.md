@@ -29,6 +29,8 @@ When contributing code, please follow these guidelines:
    as expected and do not introduce regressions.
    Run `go test -race ./...` and `./examples/run.sh` before opening a pull request.
    After changing how data moves, also try random pipelines for a while: `go test ./pipe -fuzz FuzzRandom -fuzztime 1m`.
+   After changing `diskqueue`, try random crashes: `go test ./pipe/diskqueue -fuzz FuzzRandomCrash -fuzztime 1m` and
+   `go test ./pipe/diskqueue -run TestKill -kills 1000`.
 
 5. **Documentation**: Update any relevant documentation, including code comments, README files, and user guides, to
    reflect your changes. Write plainly and address the reader as "you". Start code comments with what the function does,

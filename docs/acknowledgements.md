@@ -67,7 +67,8 @@ exhausted.Capture(storeRejected)
 A message that was delivered more than 10 times goes to the second stream.
 
 - **The source has to count**, by setting `Attempt`. The run ends with `ErrBadMaxDeliveries` otherwise.
-- **A crash counts for every item in progress**, as nobody can know which one has caused it. Don't set the number too low, and
+- **A crash counts for every item in progress**, and for one more that was waiting to be accepted, as nobody can know which one
+  has caused it. Don't set the number too low, and
   store the items that were set aside, so that you can publish the healthy ones again.
 
 ## Store items in a queue
@@ -87,8 +88,8 @@ orders, unreadable := pipe.Decode(fresh, pipe.JSON[Order]())
 A `Queue` is a `Source` of messages that also has `Publish`. `Decode` turns messages back into items, and returns those that it
 can't decode as a stream. `JSON` is the only codec included. To use another format, implement `Codec`, which has two methods.
 
-**Glow has only a queue in memory so far**, in package `memqueue`. It is for tests, as its messages are lost with the process.
-For anything else, implement `Queue` for the one you use.
+Glow has a queue on the local disk, `diskqueue`, and one in memory for tests, `memqueue`. For any other queue, see how to
+[bring your own](queues.md#bring-your-own-queue).
 
 ### In the middle of a pipeline
 
@@ -108,16 +109,6 @@ Once an item is in the queue, it is acknowledged to its source. The next steps g
   source. Items that come from `Read` can't, and are lost if the grace period runs out. `Run` returns `ErrGraceExceeded` then.
 - **Items that arrive during one call of `Publish` go into the next one together**, up to 1000. So there are few calls when they
   are slow, and nobody has to wait for a batch.
-
-### Test your own queue
-
-Package `queuetest` checks whether a queue does what Glow needs:
-
-```go
-func TestQueue(t *testing.T) {
-	queuetest.Run(t, func(t *testing.T) pipe.Queue { return newQueue(t) })
-}
-```
 
 ## Write a source
 

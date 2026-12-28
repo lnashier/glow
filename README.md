@@ -174,8 +174,10 @@ unstored := pipe.TryCapture(orders, store)
 unstored.Redeliver(pipe.Exponential(time.Second, time.Minute))
 ```
 
-`Through` saves the result of an expensive step in a queue, so that a crash doesn't repeat the step. Glow has only a queue in
-memory so far, for tests. Implement `Queue` for the one you use.
+`Through` saves the result of an expensive step in a queue, so that a crash doesn't repeat the step.
+
+Glow works with any queue. It comes with one on the local disk, and one in memory for tests. To use a hosted queue, a broker or
+a database, [bring your own](docs/queues.md): it takes two methods, and there are tests to check them.
 
 An item can be processed more than once. See the [guide to acknowledgements](docs/acknowledgements.md).
 

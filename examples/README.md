@@ -14,6 +14,8 @@ To check that all the examples run and stop cleanly:
 
 [Enrich Orders From An Unreliable API](enrich/README.md)
 
+[Bring Your Own Queue](ownqueue/README.md)
+
 [Ingest Events From A Queue](ingest/README.md)
 
 ## Deprecated

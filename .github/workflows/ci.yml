@@ -31,6 +31,44 @@ jobs:
       - name: Test
         run: go test -race -count=3 ./...
 
+  systems:
+    name: Queues on disk (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: Test everything
+        if: runner.os == 'macOS'
+        run: go test -race ./...
+      - name: Test the queue
+        if: runner.os == 'Windows'
+        run: go test ./pipe/diskqueue ./pipe/memqueue
+      - name: Kill processes that use a queue
+        run: go test ./pipe/diskqueue -run TestKill -kills 1000 -v
+      - name: Random crashes
+        run: go test ./pipe/diskqueue -run xxx -fuzz FuzzRandomCrash -fuzztime 30s
+
+  windows:
+    name: Build for Windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GOOS: windows
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: Build
+        run: go vet ./...
+
   examples:
     name: Examples
     runs-on: ubuntu-latest
@@ -43,3 +81,5 @@ jobs:
           cache-dependency-path: "**/go.sum"
       - name: Run examples
         run: ./examples/run.sh
+      - name: Test the queue adapter
+        run: cd examples/ownqueue && go test -race ./...
