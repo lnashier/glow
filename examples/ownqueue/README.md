@@ -11,6 +11,16 @@ The [guide](../../docs/queues.md) explains each part.
 go run .
 ```
 
+It takes less than a second. To watch it on the [dashboard](../../docs/dashboard.md), let it publish orders until you stop it:
+
+```shell
+go run . -serve 8080
+```
+
+Then open http://localhost:8080/pipeline/, and press `Ctrl+C` to stop.
+
+One of five calls of `store` fails on purpose, so the failed count keeps growing. `unstored` gives these orders back to the queue.
+
 ```shell
 go test .
 ```

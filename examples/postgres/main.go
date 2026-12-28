@@ -8,9 +8,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -21,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lnashier/glow/pipe"
+	"github.com/lnashier/glow/pipe/dashboard"
 )
 
 const (
@@ -31,6 +34,7 @@ const (
 func main() {
 	events := flag.Int("events", 10_000, "number of events")
 	worker := flag.Bool("worker", false, "run one process of the service, used by the example itself")
+	serve := flag.Int("serve", 0, "go on to publish events, and show the pipeline of each process on this port and the next ones")
 	flag.Parse()
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
@@ -40,9 +44,9 @@ func main() {
 		fmt.Println("err: set DATABASE_URL to a PostgreSQL database, see README.md")
 		os.Exit(1)
 	}
-	run := func() error { return demo(ctx, url, *events) }
+	run := func() error { return demo(ctx, url, *events, *serve) }
 	if *worker {
-		run = func() error { return work(ctx, url) }
+		run = func() error { return work(ctx, url, *serve) }
 	}
 	if err := run(); err != nil && ctx.Err() == nil {
 		fmt.Println("err:", err)
@@ -71,7 +75,7 @@ func connect(ctx context.Context, url, schema string, create bool) (*pgxpool.Poo
 }
 
 // work is one process of the service.
-func work(ctx context.Context, url string) error {
+func work(ctx context.Context, url string, serve int) error {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil)).With("process", os.Getpid())
 	db, err := connect(ctx, url, schema, false)
 	if err != nil {
@@ -79,11 +83,14 @@ func work(ctx context.Context, url string) error {
 	}
 	defer db.Close()
 	p := newPipeline(logger, NewQueue(db, "incoming", lease), NewQueue(db, "priced", lease), &store{db})
+	if serve > 0 {
+		show(serve, p)
+	}
 	supervise(ctx, logger, p)
 	return nil
 }
 
-func demo(ctx context.Context, url string, events int) error {
+func demo(ctx context.Context, url string, events, serve int) error {
 	db, err := connect(ctx, url, schema, true)
 	if err != nil {
 		return err
@@ -101,8 +108,12 @@ func demo(ctx context.Context, url string, events int) error {
 			_ = w.Wait()
 		}
 	}()
-	for range 3 {
-		w := exec.Command(os.Args[0], "-worker")
+	for i := range 3 {
+		port := 0
+		if serve > 0 {
+			port = serve + i
+		}
+		w := exec.Command(os.Args[0], "-worker", "-serve", fmt.Sprint(port))
 		w.Stdout, w.Stderr = os.Stdout, os.Stderr
 		if err := w.Start(); err != nil {
 			return err
@@ -110,8 +121,18 @@ func demo(ctx context.Context, url string, events int) error {
 		workers = append(workers, w)
 	}
 
+	if serve > 0 {
+		for first := 0; ctx.Err() == nil; first += 50 {
+			if _, err := publish(ctx, incoming, first, 50); err != nil && ctx.Err() == nil {
+				fmt.Println("err:", err) // the database may be down for a moment
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		return stop(workers)
+	}
+
 	begin := time.Now()
-	want, err := publish(ctx, incoming, events)
+	want, err := publish(ctx, incoming, 0, events)
 	if err != nil {
 		return err
 	}
@@ -139,19 +160,35 @@ func demo(ctx context.Context, url string, events int) error {
 	}
 	fmt.Printf("queues are empty after %v\n", time.Since(begin).Round(100*time.Millisecond))
 
-	for _, w := range workers[1:] {
+	if err := stop(workers[1:]); err != nil {
+		return err
+	}
+	_ = workers[0].Wait()
+	workers = nil
+	return want.check(ctx, db)
+}
+
+// stop lets the processes finish the events in progress.
+func stop(workers []*exec.Cmd) (err error) {
+	for _, w := range workers {
 		if w.Process.Signal(syscall.SIGTERM) != nil {
 			_ = w.Process.Kill() // not every system has signals
 			_ = w.Wait()
 			continue
 		}
-		if err := w.Wait(); err != nil {
-			return fmt.Errorf("process %d: %w", w.Process.Pid, err)
+		if e := w.Wait(); e != nil {
+			err = errors.Join(err, fmt.Errorf("process %d: %w", w.Process.Pid, e))
 		}
 	}
-	_ = workers[0].Wait()
-	workers = nil
-	return want.check(ctx, db)
+	return err
+}
+
+// show serves the dashboard of the pipeline on the port.
+func show(port int, p *pipe.Pipeline) {
+	http.Handle("/pipeline/", http.StripPrefix("/pipeline", dashboard.Handler(fmt.Sprint("postgres, process ", os.Getpid()), p)))
+	addr := fmt.Sprintf("localhost:%d", port)
+	fmt.Printf("process %d: http://%s/pipeline/\n", os.Getpid(), addr)
+	go func() { fmt.Println("err:", http.ListenAndServe(addr, nil)) }()
 }
 
 // totals is what the database should have in the end.
@@ -160,9 +197,9 @@ type totals struct {
 }
 
 // publish adds events to the queue. Some of them can't be processed, and some are published twice.
-func publish(ctx context.Context, q *Queue, n int) (want totals, err error) {
+func publish(ctx context.Context, q *Queue, first, n int) (want totals, err error) {
 	var all []pipe.Message
-	for i := range n {
+	for i := first; i < first+n; i++ {
 		e := Event{ID: fmt.Sprintf("e%d", i), Account: fmt.Sprintf("a%d", i%20), Units: int64(1 + i%9)}
 		if i%100 == 7 {
 			e.Account = "closed"

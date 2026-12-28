@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"maps"
 	"net"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/lnashier/glow/internal/queueserver"
 	"github.com/lnashier/glow/pipe"
+	"github.com/lnashier/glow/pipe/dashboard"
 	"github.com/lnashier/glow/pipe/memqueue"
 )
 
@@ -34,12 +36,17 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
+	serve := flag.Int("serve", 0, "go on to publish photos, and show the pipeline of each process on this port and the next ones")
+	flag.Parse()
+
 	var err error
-	switch len(os.Args) {
-	case 1:
+	switch {
+	case flag.NArg() == 0 && *serve > 0:
+		_, err = run(ctx, *serve, "resize", "resize", "store", "store")
+	case flag.NArg() == 0:
 		err = demo(ctx)
-	case 3:
-		err = worker(ctx, os.Args[1], os.Args[2])
+	case flag.NArg() == 2:
+		err = worker(ctx, *serve, flag.Arg(0), flag.Arg(1))
 	default:
 		err = fmt.Errorf("usage: parts [<url of the server> all|<part>]")
 	}
@@ -50,13 +57,16 @@ func main() {
 }
 
 // worker is a process that runs the pipeline, or a part of it.
-func worker(ctx context.Context, url, part string) error {
+func worker(ctx context.Context, serve int, url, part string) error {
 	// In your program, these are your own
 	queues := Queues{
 		Photos:   queueserver.NewClient(url+"/photos", lease),
 		Previews: queueserver.NewClient(url+"/previews", lease),
 	}
 	p := newPipeline(queues, queueserver.NewLimitClient(url+"/limit"))
+	if serve > 0 {
+		show(serve, part, p)
+	}
 	if part == "all" {
 		return p.Run(ctx)
 	}
@@ -64,11 +74,11 @@ func worker(ctx context.Context, url, part string) error {
 }
 
 func demo(ctx context.Context) error {
-	one, err := run(ctx, "all")
+	one, err := run(ctx, 0, "all")
 	if err != nil {
 		return err
 	}
-	several, err := run(ctx, "resize", "resize", "store", "store")
+	several, err := run(ctx, 0, "resize", "resize", "store", "store")
 	if err != nil || ctx.Err() != nil {
 		return err
 	}
@@ -79,8 +89,9 @@ func demo(ctx context.Context) error {
 	return nil
 }
 
-// run starts a process for each of the parts, and returns what they have stored.
-func run(ctx context.Context, parts ...string) (map[string]string, error) {
+// run starts a process for each of the parts, and returns what they have stored. With a port in serve, it goes on until ctx is
+// done.
+func run(ctx context.Context, serve int, parts ...string) (map[string]string, error) {
 	in, middle := memqueue.New(), memqueue.New()
 	mux := http.NewServeMux()
 	mux.Handle("/photos/", http.StripPrefix("/photos", queueserver.New(in, lease)))
@@ -93,14 +104,8 @@ func run(ctx context.Context, parts ...string) (map[string]string, error) {
 	defer l.Close()
 	go func() { _ = http.Serve(l, mux) }()
 
-	for i := range photos {
-		body, err := json.Marshal(Photo{Name: fmt.Sprintf("photo%d.jpg", i+1), Pixels: 1000 * (i + 1)})
-		if err != nil {
-			return nil, err
-		}
-		if err := in.Publish(ctx, pipe.Message{ID: fmt.Sprintf("p%d", i+1), Body: body}); err != nil {
-			return nil, err
-		}
+	if err := publish(ctx, in, 0, photos); err != nil {
+		return nil, err
 	}
 
 	var mu sync.Mutex
@@ -116,8 +121,12 @@ func run(ctx context.Context, parts ...string) (map[string]string, error) {
 		reading.Wait()
 	}()
 	begin := time.Now()
-	for _, part := range parts {
-		w := exec.Command(os.Args[0], "http://"+l.Addr().String(), part)
+	for i, part := range parts {
+		port := 0
+		if serve > 0 {
+			port = serve + i
+		}
+		w := exec.Command(os.Args[0], "-serve", fmt.Sprint(port), "http://"+l.Addr().String(), part)
 		w.Stderr = os.Stderr
 		out, err := w.StdoutPipe()
 		if err != nil {
@@ -141,6 +150,12 @@ func run(ctx context.Context, parts ...string) (map[string]string, error) {
 			_ = w.Wait()
 		})
 	}
+	if serve > 0 {
+		for n := photos; publish(ctx, in, n, 1) == nil; n++ {
+			time.Sleep(5 * time.Millisecond)
+		}
+		return nil, nil
+	}
 	for in.Len()+middle.Len() > 0 {
 		select {
 		case <-time.After(10 * time.Millisecond):
@@ -153,4 +168,26 @@ func run(ctx context.Context, parts ...string) (map[string]string, error) {
 	defer mu.Unlock()
 	fmt.Printf("%d previews stored by processes that run %v, in %s\n", len(stored), parts, time.Since(begin).Round(100*time.Millisecond))
 	return maps.Clone(stored), nil
+}
+
+// publish adds n photos to the queue. It returns an error when ctx is done.
+func publish(ctx context.Context, queue pipe.Queue, first, n int) error {
+	for i := first; i < first+n; i++ {
+		body, err := json.Marshal(Photo{Name: fmt.Sprintf("photo%d.jpg", i+1), Pixels: 1000 * (i + 1)})
+		if err != nil {
+			return err
+		}
+		if err := queue.Publish(ctx, pipe.Message{ID: fmt.Sprintf("p%d", i+1), Body: body}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// show serves the dashboard of the pipeline on the port.
+func show(port int, part string, p *pipe.Pipeline) {
+	http.Handle("/pipeline/", http.StripPrefix("/pipeline", dashboard.Handler("parts: "+part, p)))
+	addr := fmt.Sprintf("localhost:%d", port)
+	fmt.Printf("watch it on http://%s/pipeline/\n", addr)
+	go func() { fmt.Println("err:", http.ListenAndServe(addr, nil)) }()
 }

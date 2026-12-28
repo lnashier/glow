@@ -14,3 +14,12 @@ The [guide](../../docs/shared-queue.md) explains what to watch out for.
 ```shell
 go run .
 ```
+
+To watch the five processes on the [dashboard](../../docs/dashboard.md), let the example publish recordings until you stop it:
+
+```shell
+go run . -serve 8080
+```
+
+Each process has a page of its own. The three that transcribe are on http://localhost:8080/pipeline/ and the next two ports, and the two
+that store on 8083 and 8084.

@@ -24,21 +24,25 @@ type Transcript struct {
 
 // transcribe is the first program. It reads recordings from one queue, and publishes transcripts to another one.
 // Any number of copies can run at the same time.
-func transcribe(ctx context.Context, uploads, texts pipe.Queue) error {
+func transcribe(ctx context.Context, serve int, uploads, texts pipe.Queue) error {
 	p := pipe.New(glow.StopOnDone(), glow.StopGracetime(5*time.Second))
 
 	// Work that is slow needs few items in progress, so that other copies can take the rest
-	recordings, unreadable := pipe.Decode(pipe.Consume(p, uploads, pipe.MaxInFlight(8)), pipe.JSON[Recording]())
-	unreadable.Capture(reject)
+	received := pipe.Consume(p, uploads, pipe.Key("receive"), pipe.MaxInFlight(8))
+	recordings, unreadable := pipe.Decode(received, pipe.JSON[Recording](), pipe.Key("decode"))
+	unreadable.Capture(reject, pipe.Key("reject"))
 
 	transcripts := recordings.Map(speechToText, pipe.Key("transcribe"), pipe.Replicas(4))
 
 	// A recording is acknowledged once its transcript is in the next queue
 	messages := transcripts.Map(toMessage, pipe.Key("encode"))
-	pipe.Batch(messages, 100, 20*time.Millisecond).Capture(func(ctx context.Context, batch []pipe.Message) error {
+	pipe.Batch(messages, 100, 20*time.Millisecond, pipe.Key("batch")).Capture(func(ctx context.Context, batch []pipe.Message) error {
 		return texts.Publish(ctx, batch...)
 	}, pipe.Key("publish"), pipe.Retry(5, pipe.Exponential(10*time.Millisecond, time.Second)))
 
+	if serve > 0 {
+		show(serve, "transcribe", p)
+	}
 	return p.Run(ctx)
 }
 
@@ -58,11 +62,11 @@ func toMessage(ctx context.Context, t Transcript, emit pipe.Emit[pipe.Message]) 
 }
 
 // store is the second program. It reads transcripts, and stores them.
-func store(ctx context.Context, texts pipe.Queue) error {
+func store(ctx context.Context, serve int, texts pipe.Queue) error {
 	p := pipe.New(glow.StopOnDone(), glow.StopGracetime(5*time.Second))
 
-	transcripts, unreadable := pipe.Decode(pipe.Consume(p, texts), transcriptCodec)
-	unreadable.Capture(reject)
+	transcripts, unreadable := pipe.Decode(pipe.Consume(p, texts, pipe.Key("receive")), transcriptCodec, pipe.Key("decode"))
+	unreadable.Capture(reject, pipe.Key("reject"))
 
 	unstored := pipe.TryCapture(transcripts, func(ctx context.Context, t Transcript) error {
 		if rand.IntN(20) == 0 {
@@ -73,8 +77,11 @@ func store(ctx context.Context, texts pipe.Queue) error {
 		fmt.Println("stored", id)
 		return nil
 	}, pipe.Key("store"), pipe.Replicas(4))
-	unstored.Redeliver(pipe.Exponential(10*time.Millisecond, time.Second), pipe.Uncounted())
+	unstored.Redeliver(pipe.Exponential(10*time.Millisecond, time.Second), pipe.Uncounted(), pipe.Key("unstored"))
 
+	if serve > 0 {
+		show(serve, "store", p)
+	}
 	return p.Run(ctx)
 }
 

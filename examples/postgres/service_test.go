@@ -46,7 +46,7 @@ func TestConnectionsLost(t *testing.T) {
 	incoming, priced := NewQueue(db, "incoming", lease), NewQueue(db, "priced", lease)
 	var want totals
 	again("publish", func() (err error) {
-		want, err = publish(ctx, incoming, events)
+		want, err = publish(ctx, incoming, 0, events)
 		return err
 	})
 	closed := 0

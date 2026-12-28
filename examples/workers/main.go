@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"net"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/lnashier/glow/internal/queueserver"
 	"github.com/lnashier/glow/pipe"
+	"github.com/lnashier/glow/pipe/dashboard"
 	"github.com/lnashier/glow/pipe/memqueue"
 )
 
@@ -32,16 +34,18 @@ func main() {
 	defer cancel()
 
 	// In your program, this is your own queue. See the guide to bring one.
-	queue := func(name string) pipe.Queue { return queueserver.NewClient(os.Args[2]+"/"+name, lease) }
+	queue := func(name string) pipe.Queue { return queueserver.NewClient(flag.Arg(1)+"/"+name, lease) }
+	serve := flag.Int("serve", 0, "go on to publish recordings, and show the pipeline of each process on this port and the next ones")
+	flag.Parse()
 
 	var err error
 	switch {
-	case len(os.Args) == 1:
-		err = demo(ctx)
-	case len(os.Args) == 3 && os.Args[1] == "transcribe":
-		err = transcribe(ctx, queue("uploads"), queue("texts"))
-	case len(os.Args) == 3 && os.Args[1] == "store":
-		err = store(ctx, queue("texts"))
+	case flag.NArg() == 0:
+		err = demo(ctx, *serve)
+	case flag.NArg() == 2 && flag.Arg(0) == "transcribe":
+		err = transcribe(ctx, *serve, queue("uploads"), queue("texts"))
+	case flag.NArg() == 2 && flag.Arg(0) == "store":
+		err = store(ctx, *serve, queue("texts"))
 	default:
 		err = fmt.Errorf("usage: workers [transcribe|store <url of the queues>]")
 	}
@@ -51,7 +55,7 @@ func main() {
 	}
 }
 
-func demo(ctx context.Context) error {
+func demo(ctx context.Context, serve int) error {
 	const recordings = 300
 	uploads, texts := memqueue.New(), memqueue.New()
 	mux := http.NewServeMux()
@@ -63,20 +67,18 @@ func demo(ctx context.Context) error {
 	}
 	go func() { _ = http.Serve(l, mux) }()
 
-	for i := range recordings {
-		body, err := json.Marshal(Recording{Customer: fmt.Sprintf("c%d", i%10), Seconds: 20 + i%30})
-		if err != nil {
-			return err
-		}
-		if err := uploads.Publish(ctx, pipe.Message{ID: fmt.Sprintf("r%d", i+1), Body: body}); err != nil {
-			return err
-		}
+	if err := publish(ctx, uploads, 0, recordings); err != nil {
+		return err
 	}
 
 	d := &database{stored: make(map[string]int)}
 	var workers []*exec.Cmd
-	for _, program := range []string{"transcribe", "transcribe", "transcribe", "store", "store"} {
-		w, err := d.start(program, "http://"+l.Addr().String())
+	for i, program := range []string{"transcribe", "transcribe", "transcribe", "store", "store"} {
+		port := 0
+		if serve > 0 {
+			port = serve + i
+		}
+		w, err := d.start(port, program, "http://"+l.Addr().String())
 		if err != nil {
 			return err
 		}
@@ -90,6 +92,13 @@ func demo(ctx context.Context) error {
 		}
 		d.reading.Wait()
 	}()
+
+	if serve > 0 {
+		for n := recordings; publish(ctx, uploads, n, 1) == nil; n++ {
+			time.Sleep(4 * time.Millisecond)
+		}
+		return nil
+	}
 
 	select {
 	case <-time.After(300 * time.Millisecond):
@@ -118,8 +127,8 @@ type database struct {
 	stored  map[string]int
 }
 
-func (d *database) start(program, url string) (*exec.Cmd, error) {
-	w := exec.Command(os.Args[0], program, url)
+func (d *database) start(port int, program, url string) (*exec.Cmd, error) {
+	w := exec.Command(os.Args[0], "-serve", fmt.Sprint(port), program, url)
 	w.Stderr = os.Stderr
 	out, err := w.StdoutPipe()
 	if err != nil {
@@ -157,4 +166,26 @@ func (d *database) check(want int) error {
 		return fmt.Errorf("%d transcripts are lost", want-len(d.stored))
 	}
 	return nil
+}
+
+// publish adds n recordings to the queue. It returns an error when ctx is done.
+func publish(ctx context.Context, queue pipe.Queue, first, n int) error {
+	for i := first; i < first+n; i++ {
+		body, err := json.Marshal(Recording{Customer: fmt.Sprintf("c%d", i%10), Seconds: 20 + i%30})
+		if err != nil {
+			return err
+		}
+		if err := queue.Publish(ctx, pipe.Message{ID: fmt.Sprintf("r%d", i+1), Body: body}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// show serves the dashboard of the pipeline on the port.
+func show(port int, program string, p *pipe.Pipeline) {
+	http.Handle("/pipeline/", http.StripPrefix("/pipeline", dashboard.Handler("workers: "+program, p)))
+	addr := fmt.Sprintf("localhost:%d", port)
+	fmt.Printf("watch it on http://%s/pipeline/\n", addr)
+	go func() { fmt.Println("err:", http.ListenAndServe(addr, nil)) }()
 }

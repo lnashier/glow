@@ -10,7 +10,7 @@ mux.Handle("/pipeline/", http.StripPrefix("/pipeline", dashboard.Handler("orders
 ```
 
 Open `/pipeline/`, with a slash at the end. The page is a part of your program, so there is nothing to install, and it needs nothing
-from the internet. To try it, run the [ingest example](../examples/ingest/README.md).
+from the internet. To try it, run the [ingest example](../examples/ingest/README.md), or one of the [others](../examples/README.md).
 
 ## Read it
 

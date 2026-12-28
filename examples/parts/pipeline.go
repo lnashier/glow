@@ -22,16 +22,17 @@ type Queues struct {
 func newPipeline(q Queues, limiter pipe.Limiter) *pipe.Pipeline {
 	p := pipe.New(glow.StopOnDone(), glow.StopGracetime(5*time.Second))
 
-	photos, unreadable := pipe.Decode(pipe.Consume(p, q.Photos, pipe.Part("resize"), pipe.MaxInFlight(8)), pipe.JSON[Photo]())
-	unreadable.Capture(reject)
+	uploads := pipe.Consume(p, q.Photos, pipe.Key("photos"), pipe.Part("resize"), pipe.MaxInFlight(8))
+	photos, unreadable := pipe.Decode(uploads, pipe.JSON[Photo](), pipe.Key("photos-decode"))
+	unreadable.Capture(reject, pipe.Key("reject-photo"))
 	made := photos.Map(resize, pipe.Key("resize"), pipe.Replicas(4))
 
 	// Here the pipeline is cut in two
 	previews, unreadable := pipe.Through(made, q.Previews, pipe.JSON[Preview](), pipe.Key("previews"), pipe.Part("store"))
-	unreadable.Capture(reject)
+	unreadable.Capture(reject, pipe.Key("reject-preview"))
 
 	unstored := pipe.TryCapture(previews, store, pipe.Key("store"), pipe.Replicas(4), pipe.RateLimiter(limiter))
-	unstored.Redeliver(pipe.Exponential(10*time.Millisecond, time.Second), pipe.Uncounted())
+	unstored.Redeliver(pipe.Exponential(10*time.Millisecond, time.Second), pipe.Uncounted(), pipe.Key("unstored"))
 	return p
 }
 

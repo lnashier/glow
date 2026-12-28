@@ -8,9 +8,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/lnashier/glow"
 	"github.com/lnashier/glow/pipe"
+	"github.com/lnashier/glow/pipe/dashboard"
 )
 
 type Order struct {
@@ -41,13 +44,15 @@ type Rejected struct {
 }
 
 func main() {
-	if err := run(); err != nil {
+	serve := flag.Int("serve", 0, "process the same orders again and again, and show the pipeline on this port")
+	flag.Parse()
+	if err := run(*serve); err != nil {
 		fmt.Println("err:", err)
 		os.Exit(1)
 	}
 }
 
-func run() (err error) {
+func run(serve int) (err error) {
 	api := newCustomerAPI()
 	defer api.Close()
 
@@ -75,7 +80,12 @@ func run() (err error) {
 		glow.Logger(logger),
 	)
 
-	lines := pipe.Read(p, readLines("orders.csv"), pipe.Key("read"))
+	read := readLines("orders.csv")
+	if serve > 0 {
+		read = again(read)
+		show(serve, p)
+	}
+	lines := pipe.Read(p, read, pipe.Key("read"))
 	orders, badLines := pipe.TryMap(lines, parse, pipe.Key("parse"))
 	enriched, badOrders := pipe.TryMap(orders, api.enrich, pipe.Key("enrich"),
 		pipe.Replicas(8),
@@ -112,6 +122,27 @@ func run() (err error) {
 			"busy", s.Busy.Round(time.Microsecond), "waiting", s.Waiting.Round(time.Microsecond))
 	}
 	return p.Draw("bin/network-tally.gv")
+}
+
+// again calls read again and again until the pipeline is stopped, so that there is something to watch.
+func again(read func(context.Context, pipe.Emit[string]) error) func(context.Context, pipe.Emit[string]) error {
+	return func(ctx context.Context, emit pipe.Emit[string]) error {
+		for ctx.Err() == nil {
+			if err := read(ctx, emit); err != nil {
+				return err
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return nil
+	}
+}
+
+// show serves the dashboard of the pipeline on the port.
+func show(port int, p *pipe.Pipeline) {
+	http.Handle("/pipeline/", http.StripPrefix("/pipeline", dashboard.Handler("enrich", p)))
+	addr := fmt.Sprintf("localhost:%d", port)
+	fmt.Printf("watch it on http://%s/pipeline/, and stop it with Ctrl+C\n", addr)
+	go func() { fmt.Println("err:", http.ListenAndServe(addr, nil)) }()
 }
 
 func readLines(name string) func(context.Context, pipe.Emit[string]) error {

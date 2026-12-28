@@ -12,3 +12,12 @@ A small server stands for a hosted queue and the shared limit, so there is nothi
 ```shell
 go run .
 ```
+
+To watch the four processes on the [dashboard](../../docs/dashboard.md), let the example publish photos until you stop it:
+
+```shell
+go run . -serve 8080
+```
+
+Each process has a page of its own, from http://localhost:8080/pipeline/ to http://localhost:8083/pipeline/. All of them show the whole
+pipeline, but only the steps of their part have something to do.

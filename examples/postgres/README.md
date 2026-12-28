@@ -27,6 +27,16 @@ If you use another one: the example deletes the schema `glow_example`, and the t
 go run .
 ```
 
+To watch the three processes on the [dashboard](../../docs/dashboard.md), let the example publish events until you stop it:
+
+```shell
+go run . -serve 8080
+```
+
+Each process has a page of its own, from http://localhost:8080/pipeline/ to http://localhost:8082/pipeline/. The dashed line is the queue
+in the middle of the pipeline. Kill one of the processes with `kill -9` and the number that was printed, and watch the others take over
+its work. In this mode, the totals are not checked at the end.
+
 ```shell
 go test .
 ```

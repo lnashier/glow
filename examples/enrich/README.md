@@ -20,6 +20,16 @@ cat bin/enriched.jsonl
 cat bin/rejected.jsonl
 ```
 
+It takes less than a second. To watch it on the [dashboard](../../docs/dashboard.md), let it process the same orders again and again:
+
+```shell
+go run . -serve 8080
+```
+
+Then open http://localhost:8080/pipeline/, and press `Ctrl+C` to stop.
+
+`enrich` is the slowest step. It spends most of its time waiting for the rate limit and for retries, not for the API.
+
 ```shell
 dot -Tsvg -o shapes/network.svg bin/network.gv
 dot -Tsvg -o shapes/network-tally.svg bin/network-tally.gv

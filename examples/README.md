@@ -6,6 +6,8 @@ To check that all the examples run and stop cleanly:
 ./examples/run.sh
 ```
 
+The examples with a pipeline can show it on the [dashboard](../docs/dashboard.md) while they run, see their README.
+
 [Abstracts](abstracts/README.md)
 
 [Count Words In File With Typed Nodes](typedwordcount/README.md)
