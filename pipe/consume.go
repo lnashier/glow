@@ -15,8 +15,11 @@ import (
 var (
 	// ErrBadMaxInFlight is returned when [MaxInFlight] is used with a step other than [Consume] and [Through], or is not positive.
 	ErrBadMaxInFlight = errors.New("bad max in flight")
-	// ErrBadRedeliver is returned when [Stream.Redeliver] gets items that don't come from [Consume].
+	// ErrBadRedeliver is returned when [Stream.Redeliver] gets items that don't come from [Consume], or whose [Delivery] has no
+	// Release, and when [Uncounted] is used with another step.
 	ErrBadRedeliver = errors.New("bad redeliver")
+	// ErrBadAckTimeout is returned when [AckTimeout] is used with a step other than [Consume] and [Through], or is not positive.
+	ErrBadAckTimeout = errors.New("bad ack timeout")
 	// ErrLateEmit is returned by [Pipeline.Run] when a function has emitted an item after it returned without an error, and
 	// its input comes from [Consume]. The item is lost, and its delivery may already be acknowledged.
 	ErrLateEmit = errors.New("item emitted after the function has returned")
@@ -28,8 +31,10 @@ var (
 const (
 	// defaultInFlight is how many items of Consume are in progress unless MaxInFlight is set.
 	defaultInFlight = 1000
-	// settleTimeout is how long Run waits for Ack and Release after everything else has ended.
-	settleTimeout = 5 * time.Second
+	// defaultAckTimeout is how long Run waits for Ack and Release unless AckTimeout is set.
+	defaultAckTimeout = 5 * time.Second
+	// maxReturned is for how many items a step remembers how often they were given back uncounted.
+	maxReturned = 100_000
 )
 
 // Source delivers items that have to be acknowledged, such as messages of a queue. Use it with [Consume].
@@ -45,7 +50,8 @@ type Source[T any] interface {
 // Delivery is an item from a [Source].
 //
 // Glow calls either Ack or Release, once, for every item it has accepted, before [Pipeline.Run] returns. Calls can be
-// concurrent, and must return when their context is done. A nil function is not called.
+// concurrent, and must return when their context is done. A nil function is not called. Release is needed for
+// [Stream.Redeliver]. Without it, items that are not done are forgotten.
 type Delivery[T any] struct {
 	Item    T
 	ID      string // the same each time the item is delivered
@@ -78,7 +84,7 @@ type Redelivery struct {
 // ends with [ErrLateEmit] when a function emits after it has returned without an error, and with an error when a function
 // returns [glow.ErrNodeGoingAway].
 func Consume[T any](p *Pipeline, source Source[T], opt ...StepOpt) Stream[T] {
-	st := &step{consume: true, inFlight: defaultInFlight}
+	st := &step{consume: true, inFlight: defaultInFlight, ackTimeout: defaultAckTimeout, returned: make(map[string]int)}
 	st.queue, _ = source.(Queue)
 	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
 		if source == nil {
@@ -95,6 +101,8 @@ func Consume[T any](p *Pipeline, source Source[T], opt ...StepOpt) Stream[T] {
 			m.set(busy)
 			defer m.set(idle)
 
+			// Receive can still be waiting for a step to take an item, so don't wait until it returns
+			defer context.AfterFunc(ctx, run.stop)()
 			receiveCtx, cancel := context.WithCancel(ctx)
 			defer cancel()
 			go func() {
@@ -108,6 +116,10 @@ func Consume[T any](p *Pipeline, source Source[T], opt ...StepOpt) Stream[T] {
 
 			turn := make(chan struct{}, 1) // one item at a time, because c.out belongs to it
 			send := func(d Delivery[T]) bool {
+				if d.Release == nil && st.needsRelease {
+					run.fail(&glow.NodeError{Node: st.key, Err: fmt.Errorf("%w: the source doesn't set Release", ErrBadRedeliver)})
+					return false
+				}
 				select {
 				case turn <- struct{}{}:
 				case <-receiveCtx.Done():
@@ -132,9 +144,6 @@ func Consume[T any](p *Pipeline, source Source[T], opt ...StepOpt) Stream[T] {
 				return m.emitFrom(call, func() { ok = send(d) }) && ok
 			})
 			m.end(ctx, call, err)
-			if ctx.Err() != nil {
-				run.stop()
-			}
 			if late := run.err(); late != nil {
 				return late
 			}
@@ -161,30 +170,51 @@ func MaxInFlight(n int) StepOpt {
 	}
 }
 
+// AckTimeout sets how long [Pipeline.Run] waits for calls of Ack and Release of a [Source] after everything else has ended, 5
+// seconds by default. Then the context of these calls is done. It is an option of [Consume] and [Through].
+func AckTimeout(d time.Duration) StepOpt {
+	return func(s *step) {
+		s.ackTimeoutSet = true
+		s.ackTimeout = d
+	}
+}
+
+// Uncounted is an option of [Stream.Redeliver]. It tells the source that the item is not to blame, so that the delivery doesn't
+// count for [MaxDeliveries]. Use it when a service is down, as healthy items would be set aside after a while otherwise. Don't use
+// it when the item itself may be the reason, as it could come back forever.
+//
+// The delay still grows: this process remembers how often it has given an item back. Some sources count every delivery, whatever
+// they are told. Use a large number for MaxDeliveries then.
+func Uncounted() StepOpt {
+	return func(s *step) {
+		s.uncounted = true
+	}
+}
+
 // Redeliver adds a step that gives items back to the [Source], to be delivered again after delay(attempt). A nil delay means at
 // once. See [Exponential] for a growing delay. It ends the stream.
 //
 // Use it for failures that may pass, such as a database that is down:
 //
 //	failed := pipe.TryCapture(orders, store)
-//	failed.Redeliver(pipe.Exponential(time.Second, time.Minute))
+//	failed.Redeliver(pipe.Exponential(time.Second, time.Minute), pipe.Uncounted())
+//
+// Without [Uncounted], the delivery counts for [MaxDeliveries].
 //
 // The whole item is delivered again, so branches that were done with it process it again. A batch gives back all of its items.
 func (s Stream[T]) Redeliver(delay func(attempt int) time.Duration, opt ...StepOpt) {
-	s.p.append("redeliver", &step{
-		terminal:  true,
-		redeliver: true,
-		add: func(key string, m *meter, opt ...glow.NodeOpt) error {
-			return addSink(s.p, key, m, func(ctx context.Context, _ T) error {
-				c := trackedOf(ctx)
-				if c == nil || c.in == nil {
-					return errLostContext
-				}
-				c.in.giveBack(delay)
-				return nil
-			}, opt)
-		},
-	}, opt, s.step)
+	st := &step{terminal: true, redeliver: true}
+	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
+		return addSink(s.p, key, m, func(ctx context.Context, _ T) error {
+			c := trackedOf(ctx)
+			if c == nil || c.in == nil {
+				return errLostContext
+			}
+			c.in.giveBack(delay, !st.uncounted)
+			return nil
+		}, opt)
+	}
+	s.p.append("redeliver", st, opt, s.step)
 }
 
 // intake keeps the items of a Consume step that are in progress in one run.
@@ -265,14 +295,19 @@ func (a *accepted) tell() {
 		// The run has ended before the item was done
 		err = a.giveUp(Redelivery{Uncounted: flags&itemFailed == 0})
 	case flags&givenBack != 0:
-		var r Redelivery
+		r := Redelivery{Uncounted: flags&countIt == 0}
+		times := max(1, a.attempt)
+		if r.Uncounted {
+			times += a.intake.step.returnedAgain(a.id)
+		}
 		if delay := a.ticket.delay.Load(); delay != nil {
-			r.After = max(0, (*delay)(max(1, a.attempt)))
+			r.After = max(0, (*delay)(times))
 		}
 		err = a.giveUp(r)
 	case flags&cutShort != 0:
 		err = a.giveUp(Redelivery{Uncounted: true})
 	case flags&finished != 0:
+		a.intake.step.forget(a.id)
 		if a.ack != nil {
 			err = a.ack(a.intake.ctx)
 		}
@@ -290,6 +325,28 @@ func (a *accepted) giveUp(r Redelivery) error {
 		return nil
 	}
 	return a.release(a.intake.ctx, r)
+}
+
+// returnedAgain returns how often the item was given back uncounted before, and counts this time. The numbers are kept for the next
+// run. If there are too many, they start from zero again, which only makes delays shorter.
+func (s *step) returnedAgain(id string) int {
+	if id == "" {
+		return 0
+	}
+	s.returnedMu.Lock()
+	defer s.returnedMu.Unlock()
+	if len(s.returned) >= maxReturned {
+		clear(s.returned)
+	}
+	n := s.returned[id]
+	s.returned[id]++
+	return n
+}
+
+func (s *step) forget(id string) {
+	s.returnedMu.Lock()
+	defer s.returnedMu.Unlock()
+	delete(s.returned, id)
 }
 
 // close releases the items that are still in progress. It must be called after all nodes have ended.
@@ -334,15 +391,9 @@ func settleAll(steps []*step) {
 			intakes = append(intakes, in)
 		}
 	}
-	if len(intakes) == 0 {
-		return
+	for _, in := range intakes {
+		defer time.AfterFunc(in.step.ackTimeout, in.cancel).Stop()
 	}
-	timer := time.AfterFunc(settleTimeout, func() {
-		for _, in := range intakes {
-			in.cancel()
-		}
-	})
-	defer timer.Stop()
 	for _, in := range intakes {
 		in.calls.Wait()
 		in.cancel()
@@ -371,11 +422,24 @@ func (p *Pipeline) checkTracking() {
 		if s.redeliver && plain[s] {
 			p.errs = append(p.errs, fmt.Errorf("%s: %w: items of Read can't be delivered again", s.key, ErrBadRedeliver))
 		}
+		if s.redeliver {
+			needRelease(s)
+		}
 		if s.counts && (plain[s] || batched[s]) {
 			p.errs = append(p.errs, fmt.Errorf("%s: %w: deliveries of items from Read or a batch are not counted", s.key, ErrBadMaxDeliveries))
 		}
 		if s.endless && s.tracked {
 			p.errs = append(p.errs, fmt.Errorf("%s: %w: it needs a time limit after Consume, or items could wait forever", s.key, ErrBadBatch))
+		}
+	}
+}
+
+// needRelease marks the Consume steps whose items get to the step.
+func needRelease(s *step) {
+	s.needsRelease = true
+	for _, up := range s.upstream {
+		if !up.needsRelease {
+			needRelease(up)
 		}
 	}
 }

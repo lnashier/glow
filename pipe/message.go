@@ -4,18 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 )
 
 var (
-	// ErrBadHeaders is returned when [WithHeaders] is used with a step other than [Through], or sets a name that starts with
+	// ErrBadHeaders is returned when [Headers] is used with a step other than [Through], or sets a name that starts with
 	// glow-, as these are reserved.
 	ErrBadHeaders = errors.New("bad headers")
 	// ErrVersion is the error of messages that [Decode] and [Through] can't decode because their version is not in [Versions].
-	// It is also returned when Versions has an empty one.
 	ErrVersion = errors.New("unknown version")
+	// ErrBadVersions is returned when [Versions] has an empty one.
+	ErrBadVersions = errors.New("bad versions")
 )
 
 const (
@@ -24,25 +24,29 @@ const (
 )
 
 // HeadersOf returns the headers of the message that an item comes from. Call it with the context of a function that processes
-// a single item, or with the context that middleware gets. The map is a copy.
+// a single item, or with the context that middleware gets. The map is a copy, and never nil.
 //
 // It works like [DeliveryOf]: there are none for a [Batch] and everything made from it, and for items that don't come from a
 // [Queue] or another [Source] of messages.
 func HeadersOf(ctx context.Context) map[string]string {
 	c := trackedOf(ctx)
+	headers := make(map[string]string)
 	if c == nil || c.in == nil || c.in.root == nil {
-		return nil
+		return headers
 	}
-	headers := maps.Clone(c.in.root.headers)
-	maps.DeleteFunc(headers, func(name, _ string) bool { return strings.HasPrefix(name, reservedHeader) })
+	for name, value := range c.in.root.headers {
+		if !strings.HasPrefix(name, reservedHeader) {
+			headers[name] = value
+		}
+	}
 	return headers
 }
 
-// WithHeaders sets headers of the messages that [Through] publishes, for example to follow an item through several queues.
+// Headers sets headers of the messages that [Through] publishes, for example to follow an item through several queues.
 // f is called for each item, with a context for [DeliveryOf] and [HeadersOf].
 //
 // Through also passes on the headers of the message that an item comes from. If f returns the same name, that one counts.
-func WithHeaders(f func(ctx context.Context) map[string]string) StepOpt {
+func Headers(f func(ctx context.Context) map[string]string) StepOpt {
 	return func(s *step) {
 		s.headersSet = true
 		s.headers = f
@@ -52,7 +56,8 @@ func WithHeaders(f func(ctx context.Context) map[string]string) StepOpt {
 // NewMessage returns a message with the item, to publish it from a function of a step. Call it with the context of the function.
 //
 // The message has the ID of the item that the function is processing, see [DeliveryOf], so publishing it again makes a copy and
-// not another item. Make only one message for each item, or set the ID. The message also gets the headers of the one that the
+// not another item. Make only one message for each item, or set the ID.
+// Set it too if the item comes from a [Batch], as there is none then. The message also gets the headers of the one that the
 // item comes from, and the version if the codec has [Versions]. To publish many messages with one call, make them in a
 // [Stream.Map] before a [Batch].
 func NewMessage[T any](ctx context.Context, codec Codec[T], item T) (Message, error) {
@@ -63,9 +68,6 @@ func NewMessage[T any](ctx context.Context, codec Codec[T], item T) (Message, er
 	m := Message{Body: body, Headers: HeadersOf(ctx)}
 	m.ID, _ = DeliveryOf(ctx)
 	if v, ok := codec.(versions); ok {
-		if m.Headers == nil {
-			m.Headers = make(map[string]string, 1)
-		}
 		m.Headers[versionHeader] = v.written()
 	}
 	return m, nil
@@ -119,7 +121,7 @@ func (c versionedCodec[T]) check(m Message) error {
 // checkVersions returns an error if the codec has versions that can't be used.
 func checkVersions(codec any) error {
 	if v, ok := codec.(versions); ok && !v.valid() {
-		return fmt.Errorf("%w: it must not be empty", ErrVersion)
+		return fmt.Errorf("%w: a version must not be empty", ErrBadVersions)
 	}
 	return nil
 }

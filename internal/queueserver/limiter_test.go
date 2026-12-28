@@ -37,7 +37,7 @@ func runCaller(addr string) error {
 		fmt.Println("call", time.Now().UnixNano())
 		emit(n)
 		return nil
-	}, pipe.RateBy(NewLimitClient("http://"+addr)), pipe.Replicas(4))
+	}, pipe.RateLimiter(NewLimitClient("http://"+addr)), pipe.Replicas(4))
 	count := ok.Count()
 	failed.Capture(func(_ context.Context, f pipe.Failed[int]) error {
 		return fmt.Errorf("item has failed: %w", f.Err)

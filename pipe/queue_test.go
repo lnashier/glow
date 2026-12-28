@@ -246,8 +246,8 @@ func TestThroughPublishFails(t *testing.T) {
 		if node := (*glow.NodeError)(nil); !errors.Is(err, errDown) || !errors.As(err, &node) || node.Node != "save" {
 			t.Errorf("got %v", err)
 		}
-		// The second one was not published yet, so it is not to blame
-		source.check(t, "release 1", "release 2 uncounted")
+		// The queue is to blame, not the items
+		source.check(t, "release 1 uncounted", "release 2 uncounted")
 	})
 }
 
@@ -295,7 +295,7 @@ func TestThroughCopies(t *testing.T) {
 			if err := p.Run(context.Background()); !errors.Is(err, errCrash) {
 				t.Fatalf("got %v", err)
 			}
-			source.check(t, "release 1")
+			source.check(t, "release 1 uncounted")
 			queue.after, source.log = nil, nil
 			continue
 		}
@@ -380,6 +380,64 @@ func TestQueueErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The queue refuses one message for good. The others are published, and only the bad one is to blame.
+func TestThroughBadMessage(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		errBad := errors.New("too large")
+		p := pipe.New()
+		source := &mail{n: 50, endless: true}
+		queue := &hooked{Queue: memqueue.New(), publish: func(_ context.Context, m []pipe.Message) error {
+			time.Sleep(time.Second)
+			if slices.ContainsFunc(m, func(m pipe.Message) bool { return m.ID == "m33" }) {
+				return pipe.Permanent(errBad)
+			}
+			return nil
+		}}
+		s, unreadable := pipe.Through(pipe.Consume(p, source), queue, pipe.JSON[int]())
+		unreadable.Capture(ignore)
+		s.Capture(ignore)
+		if err := p.Run(context.Background()); !errors.Is(err, errBad) {
+			t.Fatalf("got %v", err)
+		}
+		acked := 0
+		for _, what := range source.log {
+			switch {
+			case strings.HasPrefix(what, "ack"):
+				acked++
+			case (what == "release 33") == strings.HasSuffix(what, " uncounted"):
+				t.Errorf("got %q", what)
+			}
+		}
+		if acked < 30 || !slices.Contains(source.log, "release 33") {
+			t.Errorf("got %v", source.log)
+		}
+	})
+}
+
+// Replicas also decode, so slow messages don't wait for each other.
+func TestThroughReplicas(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := withGrace()
+		s, unreadable := pipe.Through(pipe.Read(p, numbers(40)), memqueue.New(), slowCodec{pipe.JSON[int]()}, pipe.Replicas(4))
+		unreadable.Capture(ignore)
+		s.Capture(stopAfter(p, 40, func(context.Context, int) {}))
+		begin := time.Now()
+		if err := p.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if took := time.Since(begin); took != 10*time.Second {
+			t.Errorf("took %s, want 10s", took)
+		}
+	})
+}
+
+type slowCodec struct{ pipe.Codec[int] }
+
+func (c slowCodec) Decode(b []byte) (int, error) {
+	time.Sleep(time.Second)
+	return c.Codec.Decode(b)
 }
 
 var errEncode = errors.New("can't encode")

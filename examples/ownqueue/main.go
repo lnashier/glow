@@ -45,7 +45,7 @@ func run(ctx context.Context) error {
 		}
 		return nil
 	}, pipe.Key("store"), pipe.Replicas(4))
-	unstored.Redeliver(pipe.Exponential(10*time.Millisecond, time.Second))
+	unstored.Redeliver(pipe.Exponential(10*time.Millisecond, time.Second), pipe.Uncounted())
 	unreadable.Redeliver(nil)
 
 	// The queue could get more messages at any time, so the pipeline doesn't end by itself

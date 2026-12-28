@@ -9,8 +9,8 @@ messages := pipe.Consume(p, queue, pipe.MaxInFlight(500)) // instead of Read
 events, malformed := pipe.TryMap(messages, decode)
 unstored := pipe.TryCapture(pipe.Batch(events, 100, time.Second), insertAll)
 
-malformed.Capture(storeRejected)                               // done, never delivered again
-unstored.Redeliver(pipe.Exponential(time.Second, time.Minute)) // not done, deliver again later
+malformed.Capture(storeRejected) // done, never delivered again
+unstored.Redeliver(pipe.Exponential(time.Second, time.Minute), pipe.Uncounted()) // not done, deliver again later
 ```
 
 **An item can be processed more than once.** If the process crashes after `insertAll` and before the acknowledgement, the
@@ -68,8 +68,17 @@ A message that was delivered more than 10 times goes to the second stream.
 
 - **The source has to count**, by setting `Attempt`. The run ends with `ErrBadMaxDeliveries` otherwise.
 - **A crash counts for every item in progress**, and for one more that was waiting to be accepted, as nobody can know which one
-  has caused it. Don't set the number too low, and
-  store the items that were set aside, so that you can publish the healthy ones again.
+  has caused it. Don't set the number too low, and store the items that were set aside, so that you can publish the healthy
+  ones again.
+- **`Redeliver` counts too, unless you add `Uncounted`.** Choose by what is to blame:
+
+| Why the item goes back                            | What to use                                                          |
+|---------------------------------------------------|----------------------------------------------------------------------|
+| A service is down                                 | `Redeliver(delay, pipe.Uncounted())`. A long outage would set healthy items aside otherwise. |
+| The item itself may be wrong, or nobody can say   | `Redeliver(delay)`. The item is set aside sooner or later.           |
+
+Some queues count every delivery, whatever they are told. Use a larger number then: with a delay that grows to a minute, ten
+deliveries take about four minutes.
 
 ## Store items in a queue
 
@@ -103,7 +112,9 @@ Once an item is in the queue, it is acknowledged to its source. The next steps g
 
 - **The run doesn't end by itself**, as more messages could come. Stop it. Messages left in the queue are processed in the next
   run.
-- **Copies are possible**, when the process crashes after publishing and before the acknowledgement. They have the same ID.
+- **Copies are possible**, when the process crashes after publishing and before the acknowledgement. They have the same ID, except items
+  made from a `Batch`. These have none, so each copy gets a random one. Recognize them by their data.
+- **`Replicas(n)` publishes and decodes up to `n` items at a time.** The order is lost then.
 - **Each `Through` needs a queue of its own.** `Run` returns `ErrQueueReused` if a pipeline reads from the same one twice.
 - **If the queue is full, `Through` waits.** When the run is stopped meanwhile, items that come from `Consume` go back to their
   source. Items that come from `Read` can't, and are lost if the grace period runs out. `Run` returns `ErrGraceExceeded` then.
@@ -138,7 +149,9 @@ func (q *Queue) Receive(ctx context.Context, emit func(pipe.Delivery[Message]) b
 - **An accepted item is in progress until `Ack` or `Release` is called.** That can be after `Receive` has returned, so keep the
   connection open. If the queue has a timeout for messages, extend it until then.
 - **Exactly one of the two is called**, once, before `Run` returns. Calls are concurrent, so a source can group them.
-- **Calls have 5 seconds after everything else has ended.** Then their context is done, and they must return.
+- **Calls have 5 seconds after everything else has ended**, or what you set with `AckTimeout`. Then their context is done, and they
+  must return.
+- **`Release` is needed for `Redeliver`.** The run ends with `ErrBadRedeliver` if a source doesn't set it.
 - **If a call fails, the run goes on.** `AckFailed` in `Stats` counts these calls. The source should deliver the item again.
 
 ## Rules for steps
@@ -155,9 +168,9 @@ allows fewer.
 
 ## Watch the items in progress
 
-`Stats` reports two more values for `Consume`: `InProgress`, the number of items that are not acknowledged or released yet, and
+`Stats` reports two more values for `Consume`: `InFlight`, the number of items that are not acknowledged or released yet, and
 `Oldest`, for how long the oldest of them has been in progress. If `Oldest` keeps growing, something is stuck: a function that
-never returns, or a call of `Ack`. If `InProgress` stays at `MaxInFlight`, the limit slows the pipeline down.
+never returns, or a call of `Ack`. If `InFlight` stays at `MaxInFlight`, the limit slows the pipeline down.
 
 ## Design notes
 

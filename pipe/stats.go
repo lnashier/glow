@@ -24,7 +24,7 @@ type StepStats struct {
 	// AckFailed counts calls of Ack and Release that have returned an error, see [Consume]. The source delivers these items
 	// again.
 	AckFailed int
-	// LimiterFailed counts errors of the [Limiter], see [RateBy]. The step waits and asks again.
+	// LimiterFailed counts errors of the [Limiter], see [RateLimiter]. The step waits and asks again.
 	LimiterFailed int
 	Late          int // items dropped because they were emitted after the function had returned, see [Emit]
 
@@ -34,13 +34,13 @@ type StepStats struct {
 	Blocked time.Duration // waiting for the next step to take an item
 
 	// These are for [Consume], and tell how it is now. They are zero when the pipeline is not running.
-	InProgress int           // items accepted, but not acknowledged or released yet
-	Oldest     time.Duration // how long the oldest of them has been in progress
+	InFlight int           // items accepted, but not acknowledged or released yet
+	Oldest   time.Duration // how long the oldest of them has been in progress
 }
 
 // Stats reports what each step has done, in the order the steps were added.
 // It is safe to call at any time, also while the pipeline is running. Values never go down,
-// except InProgress and Oldest.
+// except InFlight and Oldest.
 func (p *Pipeline) Stats() []StepStats {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -56,7 +56,7 @@ func (p *Pipeline) Stats() []StepStats {
 		}
 		stats.AckFailed = int(s.ackFailed.Load())
 		if in := s.intake.Load(); in != nil {
-			stats.InProgress, stats.Oldest = in.progress()
+			stats.InFlight, stats.Oldest = in.progress()
 		}
 		all = append(all, stats)
 	}

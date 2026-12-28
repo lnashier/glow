@@ -11,6 +11,7 @@ import (
 
 	"github.com/lnashier/glow"
 	"github.com/lnashier/glow/pipe"
+	"github.com/lnashier/glow/pipe/memqueue"
 )
 
 // from returns a function for Read that emits the given items.
@@ -376,4 +377,175 @@ func ExampleDeliveryOf() {
 	// a line-1/split.0 1
 	// b line-1/split.1 1
 	// a b is done
+}
+
+// Order is used by the examples with queues.
+type Order struct {
+	ID     string
+	Amount int
+}
+
+func ExampleDecode() {
+	ctx := context.Background()
+	queue := memqueue.New()
+	_ = queue.Publish(ctx,
+		pipe.Message{ID: "m1", Body: []byte(`{"ID": "o1", "Amount": 5}`)},
+		pipe.Message{ID: "m2", Body: []byte(`not JSON`)},
+	)
+
+	p := pipe.New()
+	messages := pipe.Consume(p, queue).Take(2) // so that the example ends
+	orders, unreadable := pipe.Decode(messages, pipe.JSON[Order]())
+	good, bad := orders.Collect(), unreadable.Collect()
+
+	if err := p.Run(ctx); err != nil {
+		fmt.Println(err)
+	}
+	fmt.Println(good.Value()[0].ID, good.Value()[0].Amount)
+	fmt.Println("unreadable:", bad.Value()[0].Item.ID)
+	// Output:
+	// o1 5
+	// unreadable: m2
+}
+
+func ExampleThrough() {
+	p := pipe.New(glow.StopGracetime(time.Second))
+	lines := pipe.Read(p, from("a", "b"))
+	transcribed := lines.Map(func(_ context.Context, line string, emit pipe.Emit[string]) error {
+		emit("text of " + line) // imagine that this is expensive
+		return nil
+	})
+
+	// The results are in the queue from here on, so a crash doesn't repeat the step above. Use a queue that survives a crash.
+	texts, unreadable := pipe.Through(transcribed, memqueue.New(), pipe.JSON[string]())
+	unreadable.Capture(func(_ context.Context, f pipe.Failed[pipe.Message]) error { return f.Err })
+
+	stored := 0
+	texts.Capture(func(_ context.Context, text string) error {
+		fmt.Println(text)
+		if stored++; stored == 2 {
+			go p.Stop() // more messages could come, so the run doesn't end by itself
+		}
+		return nil
+	})
+
+	if err := p.Run(context.Background()); err != nil {
+		fmt.Println(err)
+	}
+	// Output:
+	// text of a
+	// text of b
+}
+
+func ExampleMaxDeliveries() {
+	queue := make(memoryQueue, 10)
+	queue.publish("healthy", 1)
+	queue.publish("poison", 4) // three processes have crashed already
+
+	p := pipe.New()
+	fresh, exhausted := pipe.MaxDeliveries(pipe.Consume(p, queue).Take(2), 3)
+	good, bad := fresh.Collect(), exhausted.Collect()
+
+	if err := p.Run(context.Background()); err != nil {
+		fmt.Println(err)
+	}
+	fmt.Println(good.Value())
+	fmt.Println(bad.Value()[0].Item, bad.Value()[0].Err)
+	// Unordered output:
+	// healthy is done
+	// poison is done
+	// [healthy]
+	// poison delivered too many times
+}
+
+func ExampleVersions() {
+	ctx := context.Background()
+	newCodec := pipe.Versions(pipe.JSON[Order](), "2", "1") // writes 2, reads 2 and 1
+	oldCodec := pipe.Versions(pipe.JSON[Order](), "1")
+
+	queue := memqueue.New()
+	m, _ := pipe.NewMessage(ctx, newCodec, Order{ID: "o1"})
+	_ = queue.Publish(ctx, m)
+
+	// An old process can't read it. In a service, give it back with Redeliver, so that a new process gets it.
+	p := pipe.New()
+	orders, unreadable := pipe.Decode(pipe.Consume(p, queue).Take(1), oldCodec)
+	orders.Count()
+	failed := unreadable.Collect()
+	if err := p.Run(ctx); err != nil {
+		fmt.Println(err)
+	}
+	err := failed.Value()[0].Err
+	fmt.Println(err, errors.Is(err, pipe.ErrVersion))
+	// Output:
+	// unknown version: "2" true
+}
+
+func ExamplePipeline_RunParts() {
+	// Every process builds the same pipeline
+	build := func(queue pipe.Queue) *pipe.Pipeline {
+		p := pipe.New(glow.StopGracetime(time.Second))
+		numbers := pipe.Read(p, from(1, 2, 3), pipe.Part("first"))
+		saved, unreadable := pipe.Through(numbers, queue, pipe.JSON[int](), pipe.Part("second"))
+		unreadable.Capture(func(_ context.Context, f pipe.Failed[pipe.Message]) error { return f.Err })
+		sum, received := 0, 0
+		saved.Capture(func(_ context.Context, n int) error {
+			sum += n
+			if received++; received == 3 {
+				fmt.Println("sum", sum)
+				go p.Stop()
+			}
+			return nil
+		})
+		return p
+	}
+
+	ctx := context.Background()
+	queue := memqueue.New() // processes on different machines need a queue that they can share
+	if err := build(queue).RunParts(ctx, "first"); err != nil {
+		fmt.Println(err)
+	}
+	fmt.Println(queue.Len(), "messages are waiting")
+	if err := build(queue).RunParts(ctx, "second"); err != nil {
+		fmt.Println(err)
+	}
+	// Output:
+	// 3 messages are waiting
+	// sum 6
+}
+
+// tokens is a Limiter for one process. To share a limit between machines, ask a server in Wait.
+type tokens chan struct{}
+
+func (t tokens) Wait(ctx context.Context) error {
+	select {
+	case <-t:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func ExampleRateLimiter() {
+	limiter := make(tokens)
+	go func() {
+		for range 3 {
+			time.Sleep(time.Millisecond)
+			limiter <- struct{}{}
+		}
+	}()
+
+	p := pipe.New()
+	pipe.Read(p, from("a", "b", "c")).Capture(func(_ context.Context, s string) error {
+		fmt.Println("call", s)
+		return nil
+	}, pipe.RateLimiter(limiter))
+
+	if err := p.Run(context.Background()); err != nil {
+		fmt.Println(err)
+	}
+	// Output:
+	// call a
+	// call b
+	// call c
 }

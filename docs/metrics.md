@@ -21,13 +21,13 @@ Call it at any time. Metrics are always on, so there is nothing to set up.
 | `Retries`       | Calls repeated after an error.                                        |
 | `Failed`        | Items that still failed after all the retries.                        |
 | `AckFailed`     | Calls of `Ack` or `Release` that failed, only for `Consume`.          |
-| `LimiterFailed` | Errors of the limiter, only for `RateBy`.                             |
+| `LimiterFailed` | Errors of the limiter, only for `RateLimiter`.                        |
 | `Late`          | Items dropped because they were emitted after your function returned. |
 | `Busy`          | Time spent in your function.                                          |
 | `Waiting`       | Time spent waiting for a retry delay or a rate limit.                 |
 | `Blocked`       | Time spent waiting for the next step to take an item.                 |
 | `Idle`          | Time spent waiting for input, or for the run to end.                  |
-| `InProgress`    | Items not acknowledged or released yet, only for `Consume`.           |
+| `InFlight`      | Items not acknowledged or released yet, only for `Consume`.           |
 | `Oldest`        | How long the oldest of them has been in progress.                     |
 
 A replica is always doing exactly one of `Busy`, `Waiting`, `Blocked` and `Idle`, so they add up to the length of the run times the number of
@@ -40,19 +40,19 @@ Items waiting in a `Buffer` count as `Out` of the previous step, but not yet as 
 
 ## Find the slow step
 
-| Mostly    | What it means                                          | What to do                                           |
-|-----------|--------------------------------------------------------|------------------------------------------------------|
-| `Busy`    | This is the slow step.                                 | Add replicas, or make the function faster.           |
-| `Waiting` | The rate limit or the retries hold it back.            | Raise the limit, or find out why calls fail.         |
-| `Blocked` | A later step is slow.                                  | Look further down. `Buffer` helps with short delays. |
-| `Idle`    | An earlier step is slow, or there isn't enough input.  | Look further up.                                     |
+| Mostly    | What it means                                         | What to do                                           |
+|-----------|-------------------------------------------------------|------------------------------------------------------|
+| `Busy`    | This is the slow step.                                | Add replicas, or make the function faster.           |
+| `Waiting` | The rate limit or the retries hold it back.           | Raise the limit, or find out why calls fail.         |
+| `Blocked` | A later step is slow.                                 | Look further down. `Buffer` helps with short delays. |
+| `Idle`    | An earlier step is slow, or there isn't enough input. | Look further up.                                     |
 
 `Read` is the exception. Its function also waits for the input, such as a queue, and that time counts as `Busy`.
 
 ## Export the values
 
 Values never go down, and carry over from run to run, so they map directly to counters in Prometheus and similar systems.
-`InProgress` and `Oldest` are the exception. They tell how it is now, so they are gauges. For
+`InFlight` and `Oldest` are the exception. They tell how it is now, so they are gauges. For
 a start, the standard library is enough:
 
 ```go

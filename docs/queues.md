@@ -45,6 +45,8 @@ func (a *Adapter) Publish(ctx context.Context, messages ...pipe.Message) error {
 - If you return an error, some messages may be stored anyway. They are published again with the same IDs.
 - Return `pipe.ErrQueueFull` when there is no room now, but may be later. `Through` waits then. Any other error ends the run,
   unless the step uses `Retry`.
+- If a message can never be stored, for example because it is too large, return `pipe.Permanent(err)`. Then `Through` finds out
+  which one it is, publishes the others, and counts the attempt only for that one.
 - Store the ID, the key, the headers and the body. If the ID is empty, set one that is never used again, such as
   `rand.Text()`.
 - It is called concurrently, and must not keep the body or the headers after it has returned.

@@ -132,10 +132,11 @@ func newPipeline(logger *slog.Logger, queue *queue, accounts *accountAPI, db *da
 		pipe.Retry(4, pipe.Exponential(10*time.Millisecond, time.Second)),
 	)
 
-	// The API or the database may work again later, so the queue delivers these messages again
+	// The API or the database may work again later, so the queue delivers these messages again. The messages are not to blame, so
+	// this doesn't count for the limit above.
 	later := pipe.Exponential(100*time.Millisecond, time.Minute)
-	unpriced.Filter(not(hasNoAccount), pipe.Key("price-later")).Redeliver(later, pipe.Key("unpriced"))
-	unstored.Redeliver(later, pipe.Key("unstored"))
+	unpriced.Filter(not(hasNoAccount), pipe.Key("price-later")).Redeliver(later, pipe.Key("unpriced"), pipe.Uncounted())
+	unstored.Redeliver(later, pipe.Key("unstored"), pipe.Uncounted())
 
 	// These can never be processed, so they are stored with the reason
 	pipe.MergeAs("rejected",

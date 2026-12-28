@@ -22,14 +22,15 @@
 
 - `pipe.Consume` reads from a `Source` that has to know when an item is done, such as a queue. An item is acknowledged after
   everything made from it is done, so none is lost in a crash. `Redeliver` gives items back, `DeliveryOf` returns an ID to
-  make inserts safe to repeat, and `MaxDeliveries` sets aside items that crash the process again and again.
+  make inserts safe to repeat, and `MaxDeliveries` sets aside items that crash the process again and again. With `Uncounted`,
+  items given back during an outage don't count for that.
 - `pipe.Queue` is a source that messages can be published to. `Decode` turns messages back into items, and `Through` saves items
   in a queue in the middle of a pipeline. Package `diskqueue` keeps messages on the local disk, `memqueue` in memory, and `queuetest` has tests for
   your own queue.
 - `Pipeline.RunParts` runs only some parts of a pipeline, so that one pipeline can be spread over several machines.
-- `pipe.RateBy` limits calls with a limiter that you bring, for example one that several machines share. Package `limitertest` has
+- `pipe.RateLimiter` limits calls with a limiter that you bring, for example one that several machines share. Package `limitertest` has
   tests for it.
-- `pipe.Versions` lets old and new versions of a program share a queue. `HeadersOf` and `WithHeaders` carry data such as a trace
+- `pipe.Versions` lets old and new versions of a program share a queue. `HeadersOf` and `Headers` carry data such as a trace
   from one queue to the next, and `NewMessage` makes a message to publish from your own function.
 - `pipe.Batch` groups items by count and time. `pipe.BatchBy` does the same for each key.
 - `pipe.Rate` limits how many calls a step makes in a period of time.

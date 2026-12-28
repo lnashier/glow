@@ -30,8 +30,8 @@ func newPipeline(q Queues, limiter pipe.Limiter) *pipe.Pipeline {
 	previews, unreadable := pipe.Through(made, q.Previews, pipe.JSON[Preview](), pipe.Key("previews"), pipe.Part("store"))
 	unreadable.Capture(reject)
 
-	unstored := pipe.TryCapture(previews, store, pipe.Key("store"), pipe.Replicas(4), pipe.RateBy(limiter))
-	unstored.Redeliver(pipe.Exponential(10*time.Millisecond, time.Second))
+	unstored := pipe.TryCapture(previews, store, pipe.Key("store"), pipe.Replicas(4), pipe.RateLimiter(limiter))
+	unstored.Redeliver(pipe.Exponential(10*time.Millisecond, time.Second), pipe.Uncounted())
 	return p
 }
 

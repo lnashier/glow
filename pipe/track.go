@@ -26,6 +26,7 @@ const (
 	givenBack                     // the item has to be delivered again
 	itemFailed                    // the item has ended the run
 	cutShort                      // a part of the work was given up because the run is stopping
+	countIt                       // the item may be to blame for being given back
 )
 
 // done ends one piece of work.
@@ -46,9 +47,12 @@ func (t *ticket) done() {
 	}
 }
 
-func (t *ticket) giveBack(delay func(int) time.Duration) {
+func (t *ticket) giveBack(delay func(int) time.Duration, counts bool) {
 	if delay != nil {
 		t.delay.CompareAndSwap(nil, &delay)
+	}
+	if counts {
+		t.flags.Or(countIt)
 	}
 	t.flags.Or(givenBack)
 }

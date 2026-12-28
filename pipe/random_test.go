@@ -527,10 +527,11 @@ func testRandom(t *testing.T, seed uint64, consume bool) {
 		for _, src := range r.sources {
 			src.reset()
 		}
+		var stopping sync.WaitGroup
 		ctx, cancel := context.WithCancel(context.Background())
 		r.end = cancel
 		if r.ending == graceful {
-			r.end = func() { go r.Stop() }
+			r.end = func() { stopping.Go(func() { _ = r.Stop() }) }
 		}
 
 		done := make(chan error, 1)
@@ -542,6 +543,7 @@ func testRandom(t *testing.T, seed uint64, consume bool) {
 			t.Fatalf("run %d (ending %d) hangs", run, r.ending)
 		}
 		cancel()
+		stopping.Wait() // a late Stop would end the next run
 
 		want := map[int]error{sudden: context.Canceled, failed: errRandom}[r.ending]
 		if err != nil && !errors.Is(err, want) {

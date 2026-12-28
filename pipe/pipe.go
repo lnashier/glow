@@ -114,12 +114,19 @@ type step struct {
 	inFlight    int
 	intake      atomic.Pointer[intake] // of the current run
 	ackFailed   atomic.Int64
-	tracked     bool   // set if the step gets items from Consume
-	redeliver   bool   // set if the step gives items back to the Source
-	counts      bool   // set if the step needs the number of deliveries
-	batches     bool   // set if the step makes batches
-	makes       string // key used in the IDs of items made by the step, empty if it only passes them on
-	endless     bool   // set if the step may hold back items without a time limit
+
+	ackTimeoutSet bool
+	ackTimeout    time.Duration
+	uncounted     bool // set if Redeliver tells the source not to count the attempt
+	needsRelease  bool // set if an item can get to Redeliver
+	returnedMu    sync.Mutex
+	returned      map[string]int // how often items were given back uncounted
+	tracked       bool           // set if the step gets items from Consume
+	redeliver     bool           // set if the step gives items back to the Source
+	counts        bool           // set if the step needs the number of deliveries
+	batches       bool           // set if the step makes batches
+	makes         string         // key used in the IDs of items made by the step, empty if it only passes them on
+	endless       bool           // set if the step may hold back items without a time limit
 
 	part   bool     // set if the step is a part of another one
 	meters []*meter // one for each replica
@@ -289,6 +296,12 @@ func (p *Pipeline) append(kind string, s *step, opt []StepOpt, upstream ...*step
 	}
 	if s.partSet && (s.partName == "" || len(upstream) > 0 && !s.publishes) {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w: a name is needed, and only for Read, Consume and Through", s.key, ErrBadPart))
+	}
+	if s.ackTimeoutSet && (!s.consume && !s.publishes || s.ackTimeout <= 0) {
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: it must be positive, and is only for Consume and Through", s.key, ErrBadAckTimeout))
+	}
+	if s.uncounted && !s.redeliver {
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: Uncounted is only for Redeliver", s.key, ErrBadRedeliver))
 	}
 	if s.inFlightSet && (!s.consume && !s.publishes || s.inFlight < 1) {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w: number must be positive, and is only for Consume and Through", s.key, ErrBadMaxInFlight))

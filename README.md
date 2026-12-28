@@ -171,7 +171,7 @@ from a message is done, so a crash loses nothing:
 ```go
 orders := pipe.Consume(p, queue)
 unstored := pipe.TryCapture(orders, store)
-unstored.Redeliver(pipe.Exponential(time.Second, time.Minute))
+unstored.Redeliver(pipe.Exponential(time.Second, time.Minute), pipe.Uncounted())
 ```
 
 `Through` saves the result of an expensive step in a queue, so that a crash doesn't repeat the step.
@@ -203,7 +203,7 @@ pipe.Batch(rows, 100, time.Second).Capture(insertAll)
 ids.Map(getCustomer, pipe.Replicas(8), pipe.Rate(50, time.Second))
 ```
 
-Pass the same option to several steps to share one limit. To share a limit between machines, bring a limiter and use `RateBy`. See the [rate limiting guide](docs/rate-limiting.md).
+Pass the same option to several steps to share one limit. To share a limit between machines, bring a limiter and use `RateLimiter`. See the [rate limiting guide](docs/rate-limiting.md).
 
 ### Stop gracefully
 
@@ -387,6 +387,10 @@ net := glow.New(glow.Middleware(func(node string, next glow.NodeFunc) glow.NodeF
 
 Glow follows semantic versioning. Until v1.0, a minor release can change the API; the [changelog](CHANGELOG.md) lists what
 to look for before upgrading.
+
+## Security
+
+See how to [report a vulnerability](SECURITY.md), and what to know when your data is confidential.
 
 ## Contributing
 

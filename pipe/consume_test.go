@@ -15,6 +15,7 @@ import (
 
 	"github.com/lnashier/glow"
 	"github.com/lnashier/glow/pipe"
+	"github.com/lnashier/glow/pipe/memqueue"
 )
 
 // mail is a source of the numbers from 1 to n, and writes down what happens to them.
@@ -137,6 +138,19 @@ func TestConsume(t *testing.T) {
 				s.Capture(ignore) // doesn't change it
 			},
 			want: []string{"release 1 after 3s", "ack 2"},
+		},
+		"delivered again, uncounted": {
+			build: func(_ *pipe.Pipeline, s pipe.Stream[int]) {
+				s.Redeliver(func(attempt int) time.Duration { return time.Duration(attempt) * time.Second }, pipe.Uncounted())
+			},
+			want: []string{"release 1 after 3s uncounted", "release 2 after 3s uncounted"},
+		},
+		"delivered again by two steps, one counts": {
+			build: func(_ *pipe.Pipeline, s pipe.Stream[int]) {
+				s.Redeliver(nil, pipe.Uncounted())
+				s.Redeliver(nil)
+			},
+			want: []string{"release 1", "release 2"},
 		},
 		"failed batch delivered again": {
 			build: func(_ *pipe.Pipeline, s pipe.Stream[int]) {
@@ -325,6 +339,69 @@ func TestConsumeSettleTimeout(t *testing.T) {
 	})
 }
 
+func TestAckTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := pipe.New()
+		hang := func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+		// Each source has its own time
+		pipe.Consume(p, &mail{n: 1, settling: hang}, pipe.AckTimeout(time.Second), pipe.Key("a")).Capture(ignore)
+		pipe.Consume(p, &mail{n: 1, settling: hang}, pipe.AckTimeout(time.Minute), pipe.Key("b")).Capture(ignore)
+		begin := time.Now()
+		if err := p.Run(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if took := time.Since(begin); took != time.Minute {
+			t.Errorf("took %s, want 1m", took)
+		}
+	})
+}
+
+// A database is down for 10 hours. Healthy items must not be set aside, the delay has to grow, and an item that is to blame
+// still gets set aside.
+func TestUncounted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		queue := memqueue.New()
+		put(t, queue, pipe.Message{ID: "healthy"}, pipe.Message{ID: "bad"})
+		begin := time.Now()
+		calls := 0
+		var stored, aside []string
+		for len(stored)+len(aside) < 2 {
+			p := withGrace()
+			fresh, exhausted := pipe.MaxDeliveries(pipe.Consume(p, queue), 10)
+			ok, bad := pipe.TryMap(fresh, func(_ context.Context, m pipe.Message, emit pipe.Emit[pipe.Message]) error {
+				if m.ID == "bad" {
+					return errors.New("bad")
+				}
+				emit(m)
+				return nil
+			})
+			bad.Redeliver(pipe.Exponential(time.Second, time.Minute))
+			pipe.TryCapture(ok, func(_ context.Context, m pipe.Message) error {
+				calls++
+				if time.Since(begin) < 10*time.Hour {
+					return errors.New("database is down")
+				}
+				stored = append(stored, m.ID)
+				return nil
+			}).Redeliver(pipe.Exponential(time.Second, time.Hour), pipe.Uncounted())
+			exhausted.Capture(func(_ context.Context, f pipe.Failed[pipe.Message]) error {
+				aside = append(aside, f.Item.ID)
+				return nil
+			})
+			time.AfterFunc(12*time.Hour, func() { _ = p.Stop() })
+			if err := p.Run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !slices.Equal(stored, []string{"healthy"}) || !slices.Equal(aside, []string{"bad"}) {
+			t.Errorf("stored %v, set aside %v", stored, aside)
+		}
+		if calls > 40 {
+			t.Errorf("%d calls, so the delay doesn't grow", calls)
+		}
+	})
+}
+
 func TestMaxInFlight(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := pipe.New()
@@ -387,6 +464,26 @@ func TestConsumeErrors(t *testing.T) {
 		}, pipe.ErrBadBatch},
 		"Redeliver after Read": {func(p *pipe.Pipeline) {
 			pipe.Merge(pipe.Consume(p, &mail{}), pipe.Read(p, numbers(1))).Redeliver(nil)
+		}, pipe.ErrBadRedeliver},
+		"Uncounted of another step": {func(p *pipe.Pipeline) {
+			pipe.Consume(p, &mail{}).Capture(ignore, pipe.Uncounted())
+		}, pipe.ErrBadRedeliver},
+		"AckTimeout is zero": {func(p *pipe.Pipeline) {
+			pipe.Consume(p, &mail{}, pipe.AckTimeout(0)).Capture(ignore)
+		}, pipe.ErrBadAckTimeout},
+		"AckTimeout of another step": {func(p *pipe.Pipeline) {
+			pipe.Read(p, numbers(1), pipe.AckTimeout(time.Second)).Capture(ignore)
+		}, pipe.ErrBadAckTimeout},
+		"Redeliver without Release": {func(p *pipe.Pipeline) {
+			source := sourceFunc[int](func(ctx context.Context, emit func(pipe.Delivery[int]) bool) error {
+				emit(pipe.Delivery[int]{})
+				<-ctx.Done()
+				return nil
+			})
+			ok, failed := pipe.TryMap(pipe.Consume(p, source).Map(same), same)
+			ok.Capture(ignore)
+			failed.Redeliver(nil)
+			pipe.Consume(p, &mail{}).Capture(ignore)
 		}, pipe.ErrBadRedeliver},
 		"MaxInFlight is zero": {func(p *pipe.Pipeline) {
 			pipe.Consume(p, &mail{}, pipe.MaxInFlight(0)).Capture(ignore)

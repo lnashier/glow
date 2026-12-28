@@ -64,7 +64,7 @@ func TestHeadersOf(t *testing.T) {
 	if want := map[string]string{"map": "map[trace:t1]", "capture": "map[trace:t1]", "batch": "map[]"}; !maps.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
-	if h := pipe.HeadersOf(context.Background()); h != nil {
+	if h := pipe.HeadersOf(context.Background()); h == nil || len(h) > 0 {
 		t.Errorf("got %v outside of a pipeline", h)
 	}
 }
@@ -86,7 +86,7 @@ func TestTraceThroughQueues(t *testing.T) {
 			return next(ctx, data, emit)
 		}
 	}))
-	hop := pipe.WithHeaders(func(ctx context.Context) map[string]string {
+	hop := pipe.Headers(func(ctx context.Context) map[string]string {
 		id, _ := pipe.DeliveryOf(ctx)
 		return map[string]string{"hops": pipe.HeadersOf(ctx)["hops"] + "+", "from": id}
 	})
@@ -114,7 +114,7 @@ func TestTraceThroughQueues(t *testing.T) {
 
 func TestHeadersOfRead(t *testing.T) {
 	p, queue := withGrace(), memqueue.New()
-	s, bad := pipe.Through(pipe.Read(p, numbers(1)), queue, pipe.JSON[int](), pipe.WithHeaders(func(context.Context) map[string]string {
+	s, bad := pipe.Through(pipe.Read(p, numbers(1)), queue, pipe.JSON[int](), pipe.Headers(func(context.Context) map[string]string {
 		return map[string]string{"a": "b"}
 	}))
 	bad.Capture(ignore)
@@ -157,7 +157,7 @@ func TestNewMessage(t *testing.T) {
 		return true
 	})
 	// It also works outside of a pipeline
-	if m, err := pipe.NewMessage(ctx, pipe.JSON[int](), 1); err != nil || m.ID != "" || m.Headers != nil {
+	if m, err := pipe.NewMessage(ctx, pipe.JSON[int](), 1); err != nil || m.ID != "" || m.Headers == nil || len(m.Headers) > 0 {
 		t.Errorf("got %+v and %v", m, err)
 	}
 	if _, err := pipe.NewMessage(ctx, badCodec{}, 1); !errors.Is(err, errEncode) {
@@ -270,7 +270,7 @@ func TestVersionsThrough(t *testing.T) {
 
 func TestMessageErrors(t *testing.T) {
 	headers := func(h map[string]string) pipe.StepOpt {
-		return pipe.WithHeaders(func(context.Context) map[string]string { return h })
+		return pipe.Headers(func(context.Context) map[string]string { return h })
 	}
 	through := func(c pipe.Codec[int], opt ...pipe.StepOpt) func(*pipe.Pipeline) {
 		return func(p *pipe.Pipeline) {
@@ -284,12 +284,12 @@ func TestMessageErrors(t *testing.T) {
 		want  error
 	}{
 		"reserved name": {through(pipe.JSON[int](), headers(map[string]string{"glow-version": "1"})), pipe.ErrBadHeaders},
-		"no function":   {through(pipe.JSON[int](), pipe.WithHeaders(nil)), pipe.ErrBadHeaders},
+		"no function":   {through(pipe.JSON[int](), pipe.Headers(nil)), pipe.ErrBadHeaders},
 		"other step": {func(p *pipe.Pipeline) {
 			pipe.Read(p, numbers(1)).Map(same, headers(nil)).Capture(ignore)
 		}, pipe.ErrBadHeaders},
-		"empty version":         {through(pipe.Versions(pipe.JSON[int](), "")), pipe.ErrVersion},
-		"empty version to read": {through(pipe.Versions(pipe.JSON[int](), "1", "")), pipe.ErrVersion},
+		"empty version":         {through(pipe.Versions(pipe.JSON[int](), "")), pipe.ErrBadVersions},
+		"empty version to read": {through(pipe.Versions(pipe.JSON[int](), "1", "")), pipe.ErrBadVersions},
 		"no codec":              {through(pipe.Versions[int](nil, "1")), glow.ErrNodeFunctionMissing},
 	} {
 		t.Run(name, func(t *testing.T) {

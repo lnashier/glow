@@ -227,7 +227,7 @@ func (q *Queue) Publish(ctx context.Context, messages ...pipe.Message) error {
 	for _, m := range messages {
 		d := encode(m)
 		if size := int64(len(d)); size > maxRecord || q.maxBytes > 0 && size > q.maxBytes-headerSize {
-			return fmt.Errorf("%w: %d bytes", ErrTooLarge, size)
+			return pipe.Permanent(fmt.Errorf("%w: %d bytes", ErrTooLarge, size))
 		}
 		r.records = append(r.records, d)
 		r.size += int64(len(d))

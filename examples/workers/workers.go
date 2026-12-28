@@ -73,7 +73,7 @@ func store(ctx context.Context, texts pipe.Queue) error {
 		fmt.Println("stored", id)
 		return nil
 	}, pipe.Key("store"), pipe.Replicas(4))
-	unstored.Redeliver(pipe.Exponential(10*time.Millisecond, time.Second))
+	unstored.Redeliver(pipe.Exponential(10*time.Millisecond, time.Second), pipe.Uncounted())
 
 	return p.Run(ctx)
 }

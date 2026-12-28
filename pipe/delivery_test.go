@@ -205,7 +205,7 @@ func TestMaxDeliveriesErrors(t *testing.T) {
 	}
 }
 
-func TestConsumeStatsInProgress(t *testing.T) {
+func TestConsumeStatsInFlight(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p := pipe.New(glow.StopGracetime(time.Minute))
 		// The first item is captured after 10s, and acknowledged 10s later. The second one takes the same time after that.
@@ -221,10 +221,10 @@ func TestConsumeStatsInProgress(t *testing.T) {
 			t.Helper()
 			synctest.Wait()
 			all := p.Stats()
-			if s := all[0]; s.InProgress != inProgress || s.Oldest != oldest {
-				t.Errorf("got %d items, the oldest for %s, want %d and %s", s.InProgress, s.Oldest, inProgress, oldest)
+			if s := all[0]; s.InFlight != inProgress || s.Oldest != oldest {
+				t.Errorf("got %d items, the oldest for %s, want %d and %s", s.InFlight, s.Oldest, inProgress, oldest)
 			}
-			if s := all[1]; s.InProgress != 0 || s.Oldest != 0 {
+			if s := all[1]; s.InFlight != 0 || s.Oldest != 0 {
 				t.Errorf("only Consume should have items in progress: %+v", s)
 			}
 		}

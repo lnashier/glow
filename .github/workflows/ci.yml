@@ -31,6 +31,22 @@ jobs:
       - name: Test
         run: go test -race -count=3 ./...
 
+  checks:
+    name: Static checks and known vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          check-latest: true # vulnerabilities in the standard library are fixed in new releases of Go
+      - name: Staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...
+      - name: Govulncheck
+        if: ${{ !cancelled() }}
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   systems:
     name: Queues on disk (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/lnashier/glow"
 	"github.com/lnashier/glow/pipe"
+	"github.com/lnashier/glow/pipe/memqueue"
 )
 
 // limiterFunc is a Limiter made of a function.
@@ -18,7 +19,7 @@ type limiterFunc func(ctx context.Context) error
 
 func (f limiterFunc) Wait(ctx context.Context) error { return f(ctx) }
 
-func TestRateBy(t *testing.T) {
+func TestRateLimiter(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// One call each second, for retries too. The limiter is down for a while, and that must not fail an item.
 		var mu sync.Mutex
@@ -50,7 +51,7 @@ func TestRateBy(t *testing.T) {
 			}
 			emit(n)
 			return nil
-		}, pipe.RateBy(limiter), pipe.Retry(5, nil), pipe.Replicas(4), pipe.Key("call"))
+		}, pipe.RateLimiter(limiter), pipe.Retry(5, nil), pipe.Replicas(4), pipe.Key("call"))
 		count, failures := ok.Count(), failed.Count()
 		if err := p.Run(context.Background()); err != nil {
 			t.Fatal(err)
@@ -77,21 +78,23 @@ func later(a, b time.Time) time.Time {
 	return b
 }
 
-func TestRateByPermanent(t *testing.T) {
+func TestRateLimiterPermanent(t *testing.T) {
 	errPassword := errors.New("wrong password")
 	limiter := limiterFunc(func(context.Context) error { return pipe.Permanent(errPassword) })
 	key := pipe.Key("call")
 	for name, build := range map[string]func(s pipe.Stream[int]){
-		"Map":            func(s pipe.Stream[int]) { s.Map(same, pipe.RateBy(limiter), key).Capture(ignore) },
-		"Map with Retry": func(s pipe.Stream[int]) { s.Map(same, pipe.RateBy(limiter), key, pipe.Retry(3, nil)).Capture(ignore) },
+		"Map": func(s pipe.Stream[int]) { s.Map(same, pipe.RateLimiter(limiter), key).Capture(ignore) },
+		"Map with Retry": func(s pipe.Stream[int]) {
+			s.Map(same, pipe.RateLimiter(limiter), key, pipe.Retry(3, nil)).Capture(ignore)
+		},
 		"TryMap": func(s pipe.Stream[int]) {
-			ok, failed := pipe.TryMap(s, same, pipe.RateBy(limiter), key)
+			ok, failed := pipe.TryMap(s, same, pipe.RateLimiter(limiter), key)
 			ok.Capture(ignore)
 			failed.Capture(func(context.Context, pipe.Failed[int]) error { t.Error("item is not to blame"); return nil })
 		},
-		"Capture": func(s pipe.Stream[int]) { s.Capture(ignore, pipe.RateBy(limiter), key) },
+		"Capture": func(s pipe.Stream[int]) { s.Capture(ignore, pipe.RateLimiter(limiter), key) },
 		"TryCapture": func(s pipe.Stream[int]) {
-			pipe.TryCapture(s, ignore, pipe.RateBy(limiter), key).
+			pipe.TryCapture(s, ignore, pipe.RateLimiter(limiter), key).
 				Capture(func(context.Context, pipe.Failed[int]) error { t.Error("item is not to blame"); return nil })
 		},
 	} {
@@ -109,13 +112,13 @@ func TestRateByPermanent(t *testing.T) {
 }
 
 // Waiting for the limiter must not keep the run from ending.
-func TestRateByStop(t *testing.T) {
+func TestRateLimiterStop(t *testing.T) {
 	forever := limiterFunc(func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() })
 	down := limiterFunc(func(context.Context) error { return errors.New("down") })
 	for name, limiter := range map[string]pipe.Limiter{"forever": forever, "down": down} {
 		synctest.Test(t, func(t *testing.T) {
 			p := pipe.New()
-			pipe.Read(p, numbers(5)).Map(same, pipe.RateBy(limiter), pipe.Replicas(2)).Count()
+			pipe.Read(p, numbers(5)).Map(same, pipe.RateLimiter(limiter), pipe.Replicas(2)).Count()
 			time.AfterFunc(time.Minute, func() { _ = p.Stop() })
 			begin := time.Now()
 			if err := p.Run(context.Background()); err != nil {
@@ -133,7 +136,7 @@ func TestRateByStop(t *testing.T) {
 				<-ctx.Done()
 				return nil
 			})
-			pipe.Merge(items.Map(same, pipe.RateBy(limiter)), items.Map(same)).Take(1).Count()
+			pipe.Merge(items.Map(same, pipe.RateLimiter(limiter)), items.Map(same)).Take(1).Count()
 			if err := p.Run(context.Background()); err != nil {
 				t.Errorf("%s: %v", name, err)
 			}
@@ -141,11 +144,44 @@ func TestRateByStop(t *testing.T) {
 	}
 }
 
-func TestRateByErrors(t *testing.T) {
+// An item that can be delivered again must not use up the grace period while the limiter is down.
+func TestRateLimiterStopWhenDown(t *testing.T) {
+	down := limiterFunc(func(context.Context) error { return errors.New("down") })
+	for name, build := range map[string]func(s pipe.Stream[int]){
+		"Capture": func(s pipe.Stream[int]) { s.Capture(ignore, pipe.RateLimiter(down)) },
+		"Batch": func(s pipe.Stream[int]) {
+			pipe.Batch(s, 2, time.Millisecond).Capture(ignore, pipe.RateLimiter(down))
+		},
+		"Through": func(s pipe.Stream[int]) {
+			ok, bad := pipe.Through(s, memqueue.New(), pipe.JSON[int](), pipe.RateLimiter(down))
+			ok.Capture(ignore)
+			bad.Capture(ignore)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p := withGrace()
+				source := &mail{n: 2, endless: true}
+				build(pipe.Consume(p, source))
+				time.AfterFunc(time.Second, func() { _ = p.Stop() })
+				begin := time.Now()
+				if err := p.Run(context.Background()); err != nil {
+					t.Error(err)
+				}
+				if took := time.Since(begin); took != time.Second {
+					t.Errorf("took %s, want 1s", took)
+				}
+				source.check(t, "release 1 uncounted", "release 2 uncounted")
+			})
+		})
+	}
+}
+
+func TestRateLimiterErrors(t *testing.T) {
 	limiter := limiterFunc(func(context.Context) error { return nil })
 	for name, build := range map[string]func(s pipe.Stream[int]){
-		"no limiter": func(s pipe.Stream[int]) { s.Map(same, pipe.RateBy(nil)).Count() },
-		"other step": func(s pipe.Stream[int]) { s.Filter(isEven, pipe.RateBy(limiter)).Count() },
+		"no limiter": func(s pipe.Stream[int]) { s.Map(same, pipe.RateLimiter(nil)).Count() },
+		"other step": func(s pipe.Stream[int]) { s.Filter(isEven, pipe.RateLimiter(limiter)).Count() },
 	} {
 		p := pipe.New()
 		build(pipe.Read(p, numbers(1)))
@@ -156,10 +192,10 @@ func TestRateByErrors(t *testing.T) {
 }
 
 // Several limiters are all asked, and each of them for every call.
-func TestRateBySeveral(t *testing.T) {
+func TestRateLimiterSeveral(t *testing.T) {
 	var asked []string
 	limiter := func(name string) pipe.StepOpt {
-		return pipe.RateBy(limiterFunc(func(context.Context) error { asked = append(asked, name); return nil }))
+		return pipe.RateLimiter(limiterFunc(func(context.Context) error { asked = append(asked, name); return nil }))
 	}
 	p := pipe.New()
 	pipe.Read(p, numbers(2)).Map(same, limiter("a"), limiter("b"), pipe.Rate(1, time.Millisecond)).Count()

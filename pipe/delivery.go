@@ -68,6 +68,8 @@ func DeliveryOf(ctx context.Context) (id string, attempt int) {
 //
 // Use it right after [Consume], before a step that could crash. The source has to count the deliveries.
 //
+// Items given back with [Stream.Redeliver] count too, unless it has the option [Uncounted].
+//
 // A crash counts for all items in progress, as nobody can know which one has caused it. So don't set n too low, and store the
 // items that were set aside.
 //

@@ -57,7 +57,8 @@ func toMessage(ctx context.Context, t Transcript, emit pipe.Emit[pipe.Message]) 
 }
 ```
 
-`NewMessage` uses the ID of the item that the function is processing. Then a recording that is transcribed twice makes two messages with the same ID, and the second program can use that as the key
+`NewMessage` uses the ID of the item that the function is processing. Then a recording that is transcribed twice makes two
+messages with the same ID, and the second program can use that as the key
 of an insert. Do this before the `Batch`, because a batch has no ID.
 
 The [complete example](../examples/workers/README.md) runs both programs in five processes, and kills one of them.
@@ -130,7 +131,8 @@ unreadable.Filter(not(tooNew)).Capture(reject)                                 /
 ```
 
 - **To avoid the detour, deploy twice**: first processes that read both versions, then ones that write the new one.
-- **Use `MaxDeliveries` before `Decode`**, so that a message isn't delivered forever if no new process comes.
+- **Use `MaxDeliveries` before `Decode`**, so that a message isn't delivered forever if no new process comes. Leave out `Uncounted`
+  here, so that these deliveries count.
 - **Messages without a version are decoded**, so you can add versions later. But a process that doesn't use `Versions` yet ignores
   them, so add them before you need them.
 
@@ -149,7 +151,7 @@ glow.Middleware(func(node string, next glow.NodeFunc) glow.NodeFunc {
 })
 ```
 
-`Through` and `NewMessage` pass the headers on to the next queue, so a trace goes on by itself. To set others, use `WithHeaders` with
+`Through` and `NewMessage` pass the headers on to the next queue, so a trace goes on by itself. To set others, use `Headers` with
 `Through`, or change `Headers` of the new message. After a `Batch` there are none, as the items come from different messages.
 Names that start with `glow-` are reserved.
 

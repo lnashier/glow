@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Limiter decides when a call may start. Bring your own to share a limit between processes, and use it with [RateBy].
+// Limiter decides when a call may start. Bring your own to share a limit between processes, and use it with [RateLimiter].
 //
 // Package [github.com/lnashier/glow/pipe/limitertest] has tests for limiters.
 type Limiter interface {
@@ -19,14 +19,15 @@ const (
 	limiterWaitFirst, limiterWaitMost = 10 * time.Millisecond, 5 * time.Second
 )
 
-// RateBy limits the calls of a step like [Rate], but asks a limiter that you bring, for example one that is shared by several
+// RateLimiter limits the calls of a step like [Rate], but asks a limiter that you bring, for example one that is shared by several
 // machines. All replicas and retries ask it before each call.
 //
 // If the limiter returns an error, the step waits and asks again, with a growing delay, until it gets an answer or the run ends.
-// This is not a failure of the item, and doesn't use up retries. An error marked with [Permanent] ends the run.
+// This is not a failure of the item, and doesn't use up retries. When the run is stopped meanwhile, items that come from
+// [Consume] go back to their source. An error marked with [Permanent] ends the run.
 //
 // With Rate at the same step, a call waits for the limiter first. So it can start a little later than the limiter thinks.
-func RateBy(l Limiter) StepOpt {
+func RateLimiter(l Limiter) StepOpt {
 	return func(s *step) {
 		s.limiters = append(s.limiters, l)
 	}
@@ -80,7 +81,16 @@ func (s *step) ask(ctx context.Context, m *meter) (bool, error) {
 			if permanent := (*permanentError)(nil); errors.As(err, &permanent) {
 				return false, &fatalError{err}
 			}
-			if !sleep(waitCtx, nil, delay(failures)) {
+			var stopped chan struct{}
+			c := trackedOf(ctx)
+			if c != nil && c.in != nil {
+				stopped = m.runNow().stopped
+			}
+			if !sleep(waitCtx, stopped, delay(failures)) {
+				if waitCtx.Err() == nil {
+					// The run was stopped. Waiting would only use up the grace period, and the source can deliver the item again.
+					c.in.flags.Or(cutShort)
+				}
 				return false, nil
 			}
 		}

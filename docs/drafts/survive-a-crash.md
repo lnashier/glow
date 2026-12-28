@@ -97,6 +97,8 @@ the attempt, as in `Retry`, and a nil delay means at once.
 - **The whole item is delivered again**, so every branch processes it again, also those that were done with it.
 - **A failed batch returns all of its items.** One bad item can hold up the others, so find it in `insertAll`, or store the items
   one by one when the batch fails.
+- **It counts for `MaxDeliveries`**, unless it has the option `Uncounted`. That was added after a review, because a long outage set
+  healthy items aside.
 - **It needs a `Source`.** `Run` returns an error if a stream with `Redeliver` can be reached from a `Read`.
 
 ### Limits on items in progress

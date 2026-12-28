@@ -45,7 +45,7 @@ orders := ids.Map(getOrders, limit)
 `Rate` counts the calls of one process. When several machines call the same API, bring a limiter that all of them ask:
 
 ```go
-ids.Map(getCustomer, pipe.Replicas(8), pipe.RateBy(limiter))
+ids.Map(getCustomer, pipe.Replicas(8), pipe.RateLimiter(limiter))
 ```
 
 A limiter has one method:
@@ -78,7 +78,7 @@ func (l *Limiter) Wait(ctx context.Context) error {
 
 - **If the limiter can't be reached, the step waits** and asks again, with a growing delay up to 5 seconds. This doesn't use up
   retries, and no item fails. Going on without a limit could get you blocked by the API. `LimiterFailed` in `Stats` counts these
-  errors.
+  errors. When you stop the pipeline meanwhile, items that come from `Consume` go back to their source.
 - **To give up, return `pipe.Permanent(err)`**, for example after a wrong password. The run ends then.
 - **Each call asks once**, retries too. So a call takes longer by the time of one request to the limiter.
 - With `Rate` at the same step, a call waits for the limiter first, then for `Rate`.

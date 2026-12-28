@@ -115,7 +115,7 @@ because unacknowledged items are delivered again. Whoever needs an order has to 
 `Rate` stays local. A new option asks a limiter that you bring:
 
 ```go
-Map(fetchPrice, pipe.RateBy(limiter))
+Map(fetchPrice, pipe.RateLimiter(limiter))
 
 // Limiter decides when a call may start.
 type Limiter interface {
@@ -163,7 +163,7 @@ The headers of a message carry what belongs to the item but not to its data, suc
 - **`HeadersOf(ctx)`** returns the headers of the message that an item comes from, in any function that processes a single item.
   It works like `DeliveryOf`. After a `Batch` there are none.
 - **`Through` passes headers on**, from the message an item comes from to the one it publishes.
-- **`WithHeaders(func(ctx context.Context) map[string]string)`** is an option of `Through`, to add or replace some of them.
+- **`Headers(func(ctx context.Context) map[string]string)`** is an option of `Through`, to add or replace some of them.
 
 With these, middleware can continue a trace on the next machine, and Glow doesn't need to know about tracing. Names that start
 with `glow-` are reserved, for example for the version.
@@ -203,8 +203,8 @@ Each step can be released on its own.
 |---|-------------------------------------------------------------------|--------|--------|-------------------------------------------------------------------------------------------------|
 | 1 | Guide: copies of a service, and different programs, on one queue  | Small  |        | It is published, with an example.                                                               |
 | 2 | Test server, and a test with several processes                    | Medium |        | Its client passes `queuetest`. Killing one of three processes at random, again and again, loses no item. |
-| 3 | `HeadersOf`, `WithHeaders`, `Versions`                            | Medium |        | A trace can be followed through two queues. An old and a new version run together, and no message is rejected or loses a field. |
-| 4 | `RateBy`, `Limiter`, `limitertest`                                | Medium | Step 2 | Three processes together stay within one limit. An outage of the limiter fails no item.         |
+| 3 | `HeadersOf`, `Headers`, `Versions`                                | Medium |        | A trace can be followed through two queues. An old and a new version run together, and no message is rejected or loses a field. |
+| 4 | `RateLimiter`, `Limiter`, `limitertest`                           | Medium | Step 2 | Three processes together stay within one limit. An outage of the limiter fails no item.         |
 | 5 | `Part` and `RunParts`                                             | Medium | Step 2 | The example runs as one process, and as two, with the same results.                             |
 | 6 | `PartitionBy` and `KeyedQueue`                                    | Large  | Step 5 | A key is never on two machines at the same time, while machines come and go.                    |
 

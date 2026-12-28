@@ -28,7 +28,8 @@ var (
 // [github.com/lnashier/glow/pipe/queuetest] tests for queues.
 type Queue interface {
 	// Publish returns nil when all the messages are safe. If it returns an error, some of them may be stored anyway. Publish
-	// them again with the same IDs then. It must be safe for concurrent use, and must not keep the body or the headers.
+	// them again with the same IDs then. If a message can never be stored, for example because it is too large, mark the error
+	// with [Permanent]. Then the attempt counts for that message, see [MaxDeliveries]. It must be safe for concurrent use, and must not keep the body or the headers.
 	Publish(ctx context.Context, messages ...Message) error
 
 	Source[Message]
@@ -109,7 +110,7 @@ func decode[T any](s Stream[Message], codec Codec[T], opt []StepOpt) (Stream[T],
 //
 // It returns the items, and the messages that can't be decoded. Both streams must be used. An item that comes from [Consume] is
 // acknowledged once it is in the queue. It keeps its ID, so copies made by a crash at the wrong moment have the same one. Items
-// without an ID get one. The headers of the message that an item comes from are passed on, see [WithHeaders].
+// without an ID get a random one, and so do their copies. That includes items made from a [Batch], so recognize them by their data. The headers of the message that an item comes from are passed on, see [Headers].
 //
 // The run doesn't end by itself, because more messages could come. When it is stopped, messages that are not processed yet stay
 // in the queue for the next run. [Stream.Collect] and [Stream.Count] cover only the current run.
@@ -118,8 +119,8 @@ func decode[T any](s Stream[Message], codec Codec[T], opt []StepOpt) (Stream[T],
 // from [Consume] go back to their source. Other errors of [Queue.Publish] end the run, unless
 // [Retry] is used.
 //
-// Through adds three steps. Options are for the first one, which publishes the items, except [MaxInFlight], which limits the
-// messages received, and [Part], which names the part that starts with them. The [Key] of the others is the key of the first one with -receive and -decode at the end.
+// Through adds three steps. Options are for the first one, which publishes the items, with these exceptions: [MaxInFlight],
+// [AckTimeout] and [Part] are for the one that receives messages, and [Replicas] is for the ones that publish and decode. The [Key] of the others is the key of the first one with -receive and -decode at the end.
 func Through[T any](s Stream[T], queue Queue, codec Codec[T], opt ...StepOpt) (Stream[T], Stream[Failed[Message]]) {
 	st := &step{callable: true, terminal: true, publishes: true, inFlight: defaultInFlight}
 	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
@@ -136,11 +137,14 @@ func Through[T any](s Stream[T], queue Queue, codec Codec[T], opt ...StepOpt) (S
 	s.p.append("through", st, opt, s.step)
 
 	receive := []StepOpt{Key(st.key + "-receive"), MaxInFlight(st.inFlight)}
+	if st.ackTimeoutSet {
+		receive = append(receive, AckTimeout(st.ackTimeout))
+	}
 	if st.partSet {
 		receive = append(receive, Part(st.partName))
 	}
 	received := Consume[Message](s.p, queue, receive...)
-	return decode(received, codec, []StepOpt{Key(st.key + "-decode")})
+	return decode(received, codec, []StepOpt{Key(st.key + "-decode"), Replicas(max(1, st.replicas))})
 }
 
 const (
@@ -236,9 +240,6 @@ func (p *publisher[T]) pack(ctx context.Context, data any) (letter, error) {
 			if strings.HasPrefix(name, reservedHeader) {
 				return l, fmt.Errorf("%w: %s is reserved", ErrBadHeaders, name)
 			}
-			if m.Headers == nil {
-				m.Headers = make(map[string]string)
-			}
 			m.Headers[name] = value
 		}
 	}
@@ -260,7 +261,7 @@ func (p *publisher[T]) publish(ctx context.Context, group []letter) error {
 		for i, l := range part {
 			messages[i] = l.message
 		}
-		attempts, done, err := p.step.attempt(ctx, p.meter, func() error {
+		attempts, done, err := p.step.attempt(tracking(ctx, part), p.meter, func() error {
 			err := p.queue.Publish(ctx, messages...)
 			if errors.Is(err, ErrQueueFull) {
 				return Permanent(err) // waiting for room is not a retry
@@ -287,14 +288,20 @@ func (p *publisher[T]) publish(ctx context.Context, group []letter) error {
 			part[0].origin.done()
 			group = group[1:]
 			continue
+		case isPermanent(err) && len(part) > 1:
+			// Find the message that is to blame, and publish the others
+			size = len(part) / 2
+			continue
 		case err != nil:
-			if ctx.Err() == nil && !isFatal(err) {
-				p.meter.gaveUp()
+			if ctx.Err() == nil && isPermanent(err) {
 				for _, l := range part {
 					if l.origin != nil {
 						l.origin.fail()
 					}
 				}
+			}
+			if !isFatal(err) {
+				p.meter.gaveUp()
 			}
 			return afterAttempts(attempts, err)
 		}
@@ -309,6 +316,17 @@ func (p *publisher[T]) publish(ctx context.Context, group []letter) error {
 		group = group[len(part):]
 	}
 	return nil
+}
+
+// tracking returns a context that tells the items of the letters, if all of them come from Consume. If the call is given up, they
+// go back to their source.
+func tracking(ctx context.Context, part []letter) context.Context {
+	for _, l := range part {
+		if l.origin == nil {
+			return ctx
+		}
+	}
+	return &tracked{Context: ctx, in: part[0].origin}
 }
 
 // waitForRoom returns false if there is no point in waiting any longer.

@@ -10,14 +10,14 @@ import (
 	"time"
 )
 
-// ErrBadRate is returned when [Rate] or [RateBy] is used with a step that doesn't support it, or with a wrong value.
+// ErrBadRate is returned when [Rate] or [RateLimiter] is used with a step that doesn't support it, or with a wrong value.
 var ErrBadRate = errors.New("bad rate")
 
 // Rate limits the step to n calls in any period of length per. Further calls wait for their turn.
 //
 // All replicas share the limit, and retries count too. The first n calls start right away; to spread calls evenly, use a
 // shorter period. Pass the same option to several steps to share one limit. A step can have more than one limit.
-// To share a limit between processes, see [RateBy].
+// To share a limit between processes, see [RateLimiter].
 //
 // It works with [Stream.Map], [TryMap], [Stream.Capture] and [TryCapture].
 func Rate(n int, per time.Duration) StepOpt {

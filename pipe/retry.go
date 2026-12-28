@@ -74,6 +74,11 @@ func (e *permanentError) Unwrap() error {
 	return e.err
 }
 
+func isPermanent(err error) bool {
+	var permanent *permanentError
+	return errors.As(err, &permanent) && !isFatal(err)
+}
+
 // attempt calls f until it succeeds or no retries are left, and returns the number of calls.
 // It returns false if the run ends before that.
 func (s *step) attempt(ctx context.Context, m *meter, f func() error) (int, bool, error) {
