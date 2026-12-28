@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.5.0 (unreleased)
+## v0.5.0 (2026-12-28)
 
 This release is about services that run all the time. A pipeline can read from a queue without losing an item in a crash, share
 the work between several machines, group items into batches, and limit how often it calls an API.
