@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/lnashier/glow"
-	"github.com/lnashier/glow/help"
 	"github.com/lnashier/goarc"
 	xtime "github.com/lnashier/goarc/x/time"
 	"strconv"
@@ -19,7 +18,7 @@ var nodeOutCounts sync.Map
 
 func Run() {
 	net := Network()
-	help.Draw(net, "bin/network.gv")
+	net.Draw("bin/network.gv")
 	goarc.Up(goarc.ServiceFunc(func(starting bool) error {
 		if starting {
 			err := net.Start(context.Background())
@@ -31,7 +30,7 @@ func Run() {
 		}
 		return net.Stop()
 	}))
-	help.Draw(net, "bin/network-tally.gv")
+	net.Draw("bin/network-tally.gv")
 	PrintResults()
 }
 

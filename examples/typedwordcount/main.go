@@ -9,7 +9,6 @@ import (
 	"sync/atomic"
 
 	"github.com/lnashier/glow"
-	"github.com/lnashier/glow/help"
 	"github.com/lnashier/glow/typed"
 )
 
@@ -51,14 +50,14 @@ func run() error {
 		}
 	}
 
-	if err = help.Draw(net, "bin/network.gv"); err != nil {
+	if err = net.Draw("bin/network.gv"); err != nil {
 		return err
 	}
 	if err = net.Start(context.Background()); err != nil {
 		return err
 	}
 	fmt.Println("Count:", total.Load())
-	return help.Draw(net, "bin/network-tally.gv")
+	return net.Draw("bin/network-tally.gv")
 }
 
 func readLines(_ context.Context, emit typed.Emit[string]) error {

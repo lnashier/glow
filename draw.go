@@ -3,6 +3,8 @@ package glow
 import (
 	"bytes"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"text/template"
 )
@@ -116,4 +118,16 @@ func DOT(n *Network) ([]byte, error) {
 		return nil, err
 	}
 	return tpl.Bytes(), nil
+}
+
+// Draw saves the network to a file in the DOT format of Graphviz, see [DOT]. It creates missing directories.
+func (n *Network) Draw(name string) error {
+	data, err := DOT(n)
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(name, data, 0o644)
 }

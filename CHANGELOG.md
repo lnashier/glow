@@ -4,6 +4,9 @@
 
 ### Before upgrading
 
+- **Packages `flow` and `flow/plug` are removed**, earlier than v0.4.0 announced. Use `pipe` or `typed`, see
+  [the guide](docs/migrating-from-flow.md).
+- **Package `help` is removed.** Call `net.Draw(name)` instead of `help.Draw(net, name)`.
 - **`Start` and `Run` return `ErrGraceExceeded` when the grace period runs out** and data was dropped. They used to return
   nil, so nobody could tell. Networks with cycles usually take the whole grace period to stop, so expect this error there.
 - **`Count` and `Collect` have no results when the grace period runs out**, because `Run` returns an error. They used to have
@@ -40,6 +43,7 @@
 - `Result.Get` tells a result that is zero apart from no result.
 - `Pipeline.Stats` reports what each step has done: items in and out, retries, failures, late items, and where its time went.
 - `NodeError` tells which node has failed.
+- `Network.Draw` saves a drawing of the network to a file.
 - `StopOnDone` stops gracefully when the context passed to `Start` or `Run` is done.
 - `StreamFunc` is a node function that is called once and reads the data itself.
 

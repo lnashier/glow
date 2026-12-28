@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"github.com/lnashier/glow"
-	"github.com/lnashier/glow/help"
 	"github.com/lnashier/goarc"
 	"strconv"
 )
@@ -18,14 +17,14 @@ var node2OutCounts []string
 
 func Run() {
 	net := Network()
-	help.Draw(net, "bin/network.gv")
+	net.Draw("bin/network.gv")
 	goarc.Up(goarc.ServiceFunc(func(starting bool) error {
 		if starting {
 			return net.Start(context.Background())
 		}
 		return net.Stop()
 	}))
-	help.Draw(net, "bin/network-tally.gv")
+	net.Draw("bin/network-tally.gv")
 	PrintResults()
 }
 

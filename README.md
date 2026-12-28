@@ -104,7 +104,8 @@ pipeline, such as a stream that goes nowhere, are returned by `Run` before any d
 | [`pipe`][pipe]   | Pipelines. Start here.                                                             |
 | [`typed`][typed] | Networks that are not pipelines, such as ones with cycles, with type-safe nodes.   |
 | `glow`           | The engine under both. Use it directly to build your own abstractions.             |
-| `flow`           | Deprecated. See [how to migrate](docs/migrating-from-flow.md).                     |
+
+Package `flow` was removed in v0.5.0, see [how to migrate](docs/migrating-from-flow.md).
 
 [pipe]: https://pkg.go.dev/github.com/lnashier/glow/pipe
 [typed]: https://pkg.go.dev/github.com/lnashier/glow/typed

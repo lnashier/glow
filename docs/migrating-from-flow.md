@@ -1,6 +1,7 @@
 # Migrating from flow
 
-Package `flow` is deprecated. It still gets bug fixes, and will be removed in v1.0.
+Packages `flow` and `flow/plug` were deprecated in v0.4.0, and removed in v0.5.0. Stay on v0.4.0 until you have migrated.
+v0.4.0 has `pipe` and `typed` too, so you can move one pipeline at a time.
 
 - For pipelines, use [`pipe`](https://pkg.go.dev/github.com/lnashier/glow/pipe).
 - For networks with cycles, use [`typed`](https://pkg.go.dev/github.com/lnashier/glow/typed). `pipe` doesn't support cycles, so a pipeline always ends when its input

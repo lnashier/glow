@@ -35,7 +35,6 @@ import (
 	"time"
 
 	"github.com/lnashier/glow"
-	"github.com/lnashier/glow/help"
 	"github.com/lnashier/glow/typed"
 )
 
@@ -265,7 +264,7 @@ func (p *Pipeline) Draw(name string) error {
 	if _, err := p.build(); err != nil {
 		return err
 	}
-	return help.Draw(p.net, name)
+	return p.net.Draw(name)
 }
 
 // Links returns the links between the nodes of the pipeline, with one node for each replica.

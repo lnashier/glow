@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"github.com/lnashier/glow"
-	"github.com/lnashier/glow/help"
 	"github.com/lnashier/goarc"
 	xtime "github.com/lnashier/goarc/x/time"
 	"sync"
@@ -19,7 +18,7 @@ func Run() {
 	net := Network()
 
 	fmt.Println("Saving network")
-	help.Draw(net, "bin/network.gv")
+	net.Draw("bin/network.gv")
 	fmt.Println("Saving network")
 
 	// goarc.Up blocks
@@ -47,14 +46,14 @@ func Run() {
 	PrintResults()
 
 	fmt.Println("Saving network after first run")
-	help.Draw(net, "bin/network-tally.gv")
+	net.Draw("bin/network-tally.gv")
 	fmt.Println("Saved network after first run")
 
 	// modifications
 	modify(net, false)
 
 	fmt.Println("Saving modified network")
-	help.Draw(net, "bin/network-modified.gv")
+	net.Draw("bin/network-modified.gv")
 	fmt.Println("Saved modified network")
 
 	// kick off goroutine to stop the network
@@ -80,14 +79,14 @@ func Run() {
 	fmt.Println("Stopped modified network")
 
 	fmt.Println("Saving modified network after rerun")
-	help.Draw(net, "bin/network-modified-tally.gv")
+	net.Draw("bin/network-modified-tally.gv")
 	fmt.Println("Saved modified network after rerun")
 
 	// undo modifications
 	modify(net, true)
 
 	fmt.Println("Saving undone network")
-	help.Draw(net, "bin/network-undone.gv")
+	net.Draw("bin/network-undone.gv")
 	fmt.Println("Saved undone network")
 
 	fmt.Println("Starting undone network")
@@ -100,7 +99,7 @@ func Run() {
 	fmt.Println("Stopped undone network")
 
 	fmt.Println("Saving undone network after rerun")
-	help.Draw(net, "bin/network-undone-tally.gv")
+	net.Draw("bin/network-undone-tally.gv")
 	fmt.Println("Saved undone network after rerun")
 
 	PrintResults()
@@ -205,7 +204,7 @@ func modify(net *glow.Network, undo bool) {
 		fmt.Println("Purged network")
 
 		fmt.Println("Saving purged network")
-		help.Draw(net, "bin/network-purged.gv")
+		net.Draw("bin/network-purged.gv")
 		fmt.Println("Saved purged network")
 
 		fmt.Printf("Adding node %s\n", node2ID)
