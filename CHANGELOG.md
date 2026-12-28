@@ -2,55 +2,87 @@
 
 ## v0.5.0 (unreleased)
 
+This release is about services that run all the time. A pipeline can read from a queue without losing an item in a crash, share
+the work between several machines, group items into batches, and limit how often it calls an API.
+
 ### Before upgrading
 
-- **Packages `flow` and `flow/plug` are removed**, earlier than v0.4.0 announced. Use `pipe` or `typed`, see
-  [the guide](docs/migrating-from-flow.md).
-- **Package `help` is removed.** Call `net.Draw(name)` instead of `help.Draw(net, name)`.
-- **`pipe.ErrBadReplicas` and `pipe.ErrBadRetry` are replaced by `pipe.ErrBadOption`**, one error for every step that is set up in a
-  way that can't work. The text tells which step it is, and what is wrong.
-- **`ErrNetworkNeedPurging` is removed.** Nothing has returned it since v0.4.0.
+Pipelines made with `pipe`, and networks made with `typed` or `glow`, need few changes or none. Upgrade, and let the compiler
+find the first group:
+
+```shell
+go get github.com/lnashier/glow@v0.5.0
+go build ./...
+```
+
+**If it doesn't compile:**
+
+| You use                                  | What to do                                                                                  |
+|------------------------------------------|---------------------------------------------------------------------------------------------|
+| `flow`, `flow/plug`                      | They are removed, earlier than v0.4.0 announced. Use `pipe` or `typed`, see [the guide](docs/migrating-from-flow.md). You can move one pipeline at a time while you stay on v0.4.0. |
+| `help.Draw(net, name)`                   | Call `net.Draw(name)`. Package `help` is removed.                                           |
+| `pipe.ErrBadReplicas`, `pipe.ErrBadRetry` | Use `pipe.ErrBadOption`, one error for every step that is set up in a way that can't work. The text tells which step it is, and what is wrong. |
+| `ErrNetworkNeedPurging`                  | Remove it. Nothing has returned it since v0.4.0.                                            |
+
+**What compiles, but works differently:**
+
+- **Errors of nodes are wrapped in `NodeError`.** `Start` used to return the error of the node function as it was. Search for
+  `==` with errors, and use `errors.Is` instead. The text begins with the key of the node now. `pipe` has always done that.
 - **`Start` and `Run` return `ErrGraceExceeded` when the grace period runs out** and data was dropped. They used to return
   nil, so nobody could tell. Networks with cycles usually take the whole grace period to stop, so expect this error there.
 - **`Count` and `Collect` have no results when the grace period runs out**, because `Run` returns an error. They used to have
   partial ones.
-- **Errors of nodes are wrapped in `NodeError`.** `Start` used to return the error of the node function as it was. Compare
-  errors with `errors.Is` instead of `==`, and expect the key of the node in the text.
+- **Errors caused by stopping are ignored.** When a run is cut short, a function may return an error only because its context
+  is done, such as `signal: killed`. `Start` and `Run` now return nil after `Stop`, or the context error, instead.
 - **Changing a running network returns `ErrNetworkRunning`.** `AddNode`, `AddLink`, `PauseLink` and the others used to wait
   until the network stopped, and blocked forever when a node function called them. Call them after `Start` has returned, not
   right after `Stop`.
 - **Removed links are not listed anymore.** `Links`, `Ingress` and `Egress` used to include them until `Purge`. `DOT` still
   draws them.
-- **Errors caused by stopping are ignored.** When a run is cut short, a function may return an error only because its context
-  is done, such as `signal: killed`. `Start` and `Run` now return nil after `Stop`, or the context error, instead.
 
 ### Added
+
+Don't lose items, see [the guide](docs/acknowledgements.md):
 
 - `pipe.Consume` reads from a `Source` that has to know when an item is done, such as a queue. An item is acknowledged after
   everything made from it is done, so none is lost in a crash. `Redeliver` gives items back, `DeliveryOf` returns an ID to
   make inserts safe to repeat, and `MaxDeliveries` sets aside items that crash the process again and again. With `Uncounted`,
   items given back during an outage don't count for that.
-- `pipe.Queue` is a source that messages can be published to. `Decode` turns messages back into items, and `Through` saves items
-  in a queue in the middle of a pipeline. Package `diskqueue` keeps messages on the local disk, `memqueue` in memory, and `queuetest` has tests for
-  your own queue.
+- `pipe.Queue` is a source that messages can be published to. `Decode` turns messages back into items, and `Through` saves
+  items in a queue in the middle of a pipeline.
+- Package `diskqueue` keeps a queue on the local disk, and `memqueue` in memory, for tests. To
+  [bring your own](docs/queues.md), write two methods, and check them with package `queuetest`.
+- An [example](examples/postgres/README.md) that keeps its queues and its data in PostgreSQL. You can copy its queue.
+
+Share the work between machines, see [the guide](docs/shared-queue.md):
+
 - `Pipeline.RunParts` runs only some parts of a pipeline, so that one pipeline can be spread over several machines.
-- `pipe.RateLimiter` limits calls with a limiter that you bring, for example one that several machines share. Package `limitertest` has
-  tests for it.
-- `pipe.PartitionBy` keeps items with the same key in one process at a time, for full batches and to work on a customer in one place
-  only. The queue has to be a `KeyedQueue`, and `queuetest.RunKeyed` has tests for that.
-- An example that uses PostgreSQL for its queues and its data, with a queue in a table that you can copy.
+- `pipe.PartitionBy` keeps items with the same key in one process at a time, for full batches and to work on a customer in one
+  place only. The queue has to be a `KeyedQueue`, and `queuetest.RunKeyed` has tests for that.
+- `pipe.RateLimiter` limits calls with a limiter that you bring, for example one that several machines share. Package
+  `limitertest` has tests for it.
 - `pipe.Versions` lets old and new versions of a program share a queue. `HeadersOf` and `Headers` carry data such as a trace
   from one queue to the next, and `NewMessage` makes a message to publish from your own function.
-- `pipe.Batch` groups items by count and time. `pipe.BatchBy` does the same for each key.
-- `pipe.Rate` limits how many calls a step makes in a period of time.
+
+The interfaces for your own queue or limiter may still change before v1.0.
+
+More for pipelines:
+
+- `pipe.Batch` groups items by count and time, and `pipe.BatchBy` does the same for each key. See
+  [the guide](docs/batching.md).
+- `pipe.Rate` limits how many calls a step makes in a period of time. See [the guide](docs/rate-limiting.md).
+- `Pipeline.Stats` reports what each step has done: items in and out, retries, failures, late items, and where its time went.
+  See [the guide](docs/metrics.md).
 - `Take` passes on the first items and ends the input, so a pipeline can use only a part of endless input.
 - `pipe.Buffer` lets items wait in front of a step that is slow now and then.
 - `pipe.MergeAs` is `Merge` with a key for errors, metrics and drawings.
 - `Result.Get` tells a result that is zero apart from no result.
-- `Pipeline.Stats` reports what each step has done: items in and out, retries, failures, late items, and where its time went.
+
+For pipelines and networks:
+
+- `StopOnDone` stops gracefully when the context passed to `Start` or `Run` is done.
 - `NodeError` tells which node has failed.
 - `Network.Draw` saves a drawing of the network to a file.
-- `StopOnDone` stops gracefully when the context passed to `Start` or `Run` is done.
 - `StreamFunc` is a node function that is called once and reads the data itself.
 
 ### Fixed

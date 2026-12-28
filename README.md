@@ -4,7 +4,7 @@
 [![CI](https://github.com/lnashier/glow/actions/workflows/ci.yml/badge.svg)](https://github.com/lnashier/glow/actions/workflows/ci.yml)
 
 Glow is a Go library for building data pipelines that run inside your program. You write the functions; Glow runs them
-concurrently, passes data between them, and handles retries, rate limits, batching and shutdown.
+concurrently, passes data between them, and handles retries, rate limits, batching, crashes and shutdown.
 
 ```go
 p := pipe.New(glow.StopOnDone(), glow.StopGracetime(10*time.Second))
@@ -27,6 +27,8 @@ err := p.Run(ctx)
   progress before exiting.
 - **Imports and exports.** Process a large file or table without loading it into memory, and collect the bad rows instead
   of stopping at the first one.
+- **Work that must not get lost.** An item goes back to the queue until everything made from it is done, so a crash loses
+  nothing. Several machines can share the work.
 - **Work that branches.** Send the same data to several steps, merge the results, and let the compiler check that the types
   fit.
 - **Finding the slow part.** Every step reports how long it was busy, waiting, blocked or idle.
@@ -35,8 +37,8 @@ Glow is not a good fit for:
 
 - **A cluster that manages itself.** Glow runs in one process. Several processes can share a queue that you bring, see
   [how](docs/shared-queue.md), but Glow doesn't start, stop or find them.
-- **State that must survive a crash.** Glow keeps data in memory only. Use `Consume` with a source that can deliver an
-  item again. Running totals and other state of your steps are still lost.
+- **State that must survive a crash.** Glow can keep items safe in a queue, but not what your functions remember between items,
+  such as running totals. Keep that in a database.
 - **Tight loops over data in memory.** Passing an item to the next step costs up to a microsecond. A plain `for` loop is
   much faster when the work itself takes less than that.
 
@@ -169,15 +171,24 @@ See the [error handling guide](docs/error-handling.md).
 from a message is done, so a crash loses nothing:
 
 ```go
-orders := pipe.Consume(p, queue)
+queue, err := diskqueue.Open("/var/lib/orders")
+// handle err
+orders, unreadable := pipe.Decode(pipe.Consume(p, queue), pipe.JSON[Order]())
+unreadable.Capture(reject)
+
+// The database may be down, so the queue delivers these orders again later
 unstored := pipe.TryCapture(orders, store)
 unstored.Redeliver(pipe.Exponential(time.Second, time.Minute), pipe.Uncounted())
 ```
 
 `Through` saves the result of an expensive step in a queue, so that a crash doesn't repeat the step.
 
-Glow works with any queue. It comes with one on the local disk, and one in memory for tests. To use a hosted queue, a broker or
-a database, [bring your own](docs/queues.md): it takes two methods, and there are tests to check them.
+Glow works with any queue. It comes with [one on the local disk][diskqueue], and [one in memory][memqueue] for tests. To use a
+hosted queue, a broker or a database, [bring your own](docs/queues.md): it takes two methods, and there are tests to check them.
+There is an example of a [queue in PostgreSQL](examples/postgres/README.md) that you can copy.
+
+[diskqueue]: https://pkg.go.dev/github.com/lnashier/glow/pipe/diskqueue
+[memqueue]: https://pkg.go.dev/github.com/lnashier/glow/pipe/memqueue
 
 One pipeline can also be spread over several machines: `Through` cuts it into parts, and `RunParts` runs some of them. With
 `Versions`, old and new versions of a program can share a queue, and `HeadersOf` helps to follow an item from one program to
@@ -204,7 +215,8 @@ pipe.Batch(rows, 100, time.Second).Capture(insertAll)
 ids.Map(getCustomer, pipe.Replicas(8), pipe.Rate(50, time.Second))
 ```
 
-Pass the same option to several steps to share one limit. To share a limit between machines, bring a limiter and use `RateLimiter`. See the [rate limiting guide](docs/rate-limiting.md).
+Pass the same option to several steps to share one limit. To share a limit between machines, bring a limiter and use
+`RateLimiter`. See the [rate limiting guide](docs/rate-limiting.md).
 
 ### Stop gracefully
 
@@ -255,6 +267,7 @@ see how much data has passed between the steps.
   pointer before changing it, including the slices made by `Batch`.
 - **The slowest branch sets the pace.** When two steps use the same stream, the faster one waits for the slower one.
   `Buffer` helps with short delays, `Replicas` with a step that is always slow.
+- **A panic in your function crashes the program.** Glow doesn't recover from it, because a panic is a bug.
 - **Close resources after `Run` returns, not after `Stop` returns.** Functions can still be running when `Stop` returns.
 - **Allow enough grace time.** When the grace period runs out, items in progress are dropped, and `Run` returns
   `glow.ErrGraceExceeded`.
@@ -382,6 +395,8 @@ net := glow.New(glow.Middleware(func(node string, next glow.NodeFunc) glow.NodeF
 
 - [ingest](examples/ingest/README.md): a service that reads from a queue, stores batches, and recovers from failures
 - [enrich](examples/enrich/README.md): an import that calls an unreliable API and sets failed orders aside
+- [postgres](examples/postgres/README.md): a service with its queues and its data in PostgreSQL, in several processes
+- [parts](examples/parts/README.md): one pipeline, spread over several processes
 - [All examples](examples/README.md)
 
 ## Compatibility
