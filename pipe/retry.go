@@ -130,10 +130,12 @@ func process[In, Out any](ctx context.Context, s *step, m *meter, in In, f func(
 	var out []Out
 	attempts, done, err := s.attempt(ctx, m, func() error {
 		out = nil
-		return f(ctx, in, func(data Out) bool {
-			out = append(out, data)
-			return ctx.Err() == nil && !m.unneeded()
+		call := m.begin()
+		err := f(ctx, in, func(data Out) bool {
+			return m.keepFrom(call, func() { out = append(out, data) }) && ctx.Err() == nil && !m.unneeded()
 		})
+		m.end(ctx, call, err)
+		return err
 	})
 	return out, attempts, done, err
 }

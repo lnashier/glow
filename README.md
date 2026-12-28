@@ -221,8 +221,8 @@ see how much data has passed between the steps.
 
 - **Check what `emit` returns.** It returns false when the pipeline is stopping. A `Read` function that ignores both `emit`
   and its context keeps `Run` from returning, even after the grace period.
-- **Don't emit after your function has returned.** Wait for the goroutines you start. An item emitted late may be
-  dropped.
+- **Don't emit after your function has returned.** Wait for the goroutines you start. Items emitted late are
+  dropped, and counted as `Late` in `Stats`.
 - **Don't change shared data.** Every step that uses a stream receives the same values, not copies. Copy a slice, map or
   pointer before changing it, including the slices made by `Batch`.
 - **The slowest branch sets the pace.** When two steps use the same stream, the faster one waits for the slower one.

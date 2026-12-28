@@ -23,6 +23,7 @@ func serve(addr string, p *pipe.Pipeline) (*http.Server, error) {
 			{"emitted", func(s pipe.StepStats) any { return s.Out }},
 			{"retries", func(s pipe.StepStats) any { return s.Retries }},
 			{"failed", func(s pipe.StepStats) any { return s.Failed }},
+			{"late", func(s pipe.StepStats) any { return s.Late }},
 			{"idle_seconds", func(s pipe.StepStats) any { return s.Idle.Seconds() }},
 			{"busy_seconds", func(s pipe.StepStats) any { return s.Busy.Seconds() }},
 			{"waiting_seconds", func(s pipe.StepStats) any { return s.Waiting.Seconds() }},

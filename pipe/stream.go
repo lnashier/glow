@@ -30,16 +30,18 @@ func Read[T any](p *Pipeline, f func(ctx context.Context, emit Emit[T]) error, o
 				m.set(busy)
 				defer m.set(idle)
 
-				ctx, cancel := context.WithCancel(ctx)
+				readCtx, cancel := context.WithCancel(ctx)
 				defer cancel()
 				go func() {
 					select {
 					case <-m.enough():
 						cancel()
-					case <-ctx.Done():
+					case <-readCtx.Done():
 					}
 				}()
-				err := f(ctx, metered(m, emit))
+				err := sending(ctx, m, emit, func(emit Emit[T]) error {
+					return f(readCtx, emit)
+				})
 				if m.unneeded() {
 					// It was told to stop, that is not a failure
 					return nil
@@ -96,11 +98,13 @@ func (s Stream[T]) Map[Out any](f func(ctx context.Context, in T, emit Emit[Out]
 			return glow.ErrNodeFunctionMissing
 		}
 		if st.retries == 0 {
-			return addNode(s.p, key, m, func(ctx context.Context, in T, emit Emit[Out]) error {
+			return addTryNode(s.p, key, m, func(ctx context.Context, in T, emit Emit[Out]) error {
 				if !st.allow(ctx, m) {
 					return nil
 				}
-				return f(ctx, in, emit)
+				return sending(ctx, m, emit, func(emit Emit[Out]) error {
+					return f(ctx, in, emit)
+				})
 			}, opt)
 		}
 		return addNode(s.p, key, m, func(ctx context.Context, in T, emit Emit[Out]) error {
@@ -343,7 +347,7 @@ func addNode[In, Out any](p *Pipeline, key string, m *meter, f func(context.Cont
 	}, opt)
 }
 
-// addTryNode is like addNode, but f measures its emits itself, because it also emits failed items.
+// addTryNode is like addNode, but f measures its emits itself.
 func addTryNode[In, Out any](p *Pipeline, key string, m *meter, f func(context.Context, In, Emit[Out]) error, opt []glow.NodeOpt) error {
 	turn := make(turn, 1)
 	_, err := typed.AddNode(p.net, key, func(ctx context.Context, in In, emit Emit[Out]) error {

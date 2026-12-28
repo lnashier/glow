@@ -26,7 +26,7 @@
 - `pipe.Buffer` lets items wait in front of a step that is slow now and then.
 - `pipe.MergeAs` is `Merge` with a key for errors, metrics and drawings.
 - `Result.Get` tells a result that is zero apart from no result.
-- `Pipeline.Stats` reports what each step has done: items in and out, retries, failures, and where its time went.
+- `Pipeline.Stats` reports what each step has done: items in and out, retries, failures, late items, and where its time went.
 - `NodeError` tells which node has failed.
 - `StopOnDone` stops gracefully when the context passed to `Start` or `Run` is done.
 - `StreamFunc` is a node function that is called once and reads the data itself.
@@ -35,6 +35,9 @@
 
 - Changing a network from inside a node function blocked forever.
 - Emitting after a node function has returned could crash the process. The late data is dropped now.
+- With `pipe.Retry`, an item emitted late by a failed attempt could end up in the result of the next one.
+- `pipe.TryMap`, and `Map` with `Retry`, could lose items when the function emitted from several goroutines.
+- `pipe` could lose an item that was still being sent when the function returned.
 - `pipe.Merge` failed when it got the same stream more than once. The items are sent once for each time.
 - Removed links counted in `Seeds` and `Terminals`, and kept `RemoveNode` from removing a node, until `Purge` was called.
 - `Size` was ignored for all but the first link of a distributor. The largest size counts now.

@@ -20,6 +20,7 @@ Call it at any time. Metrics are always on, so there is nothing to set up.
 | `Out`      | Items emitted.                                                        |
 | `Retries`  | Calls repeated after an error.                                        |
 | `Failed`   | Items that still failed after all the retries.                        |
+| `Late`     | Items dropped because they were emitted after your function returned. |
 | `Busy`     | Time spent in your function.                                          |
 | `Waiting`  | Time spent waiting for a retry delay or a rate limit.                 |
 | `Blocked`  | Time spent waiting for the next step to take an item.                 |
@@ -27,6 +28,9 @@ Call it at any time. Metrics are always on, so there is nothing to set up.
 
 A replica is always doing exactly one of the last four, so they add up to the length of the run times the number of
 replicas. Calls in progress are included: a call that hangs shows up as a step that stays busy.
+
+`Late` should be zero. If it isn't, a function has started a goroutine and returned without waiting for it, and data is lost.
+The exception is a call that failed: what it emits is not used anyway. Data dropped because the run is ending doesn't count.
 
 Items waiting in a `Buffer` count as `Out` of the previous step, but not yet as `In` of the next one.
 

@@ -52,8 +52,8 @@ var (
 
 // Emit sends an item to the next steps. It returns false when the step should stop emitting and return.
 //
-// Don't call it after the function of the step has returned, the item may be dropped. Wait for the goroutines that the
-// function has started.
+// Don't call it after the function of the step has returned: the item is dropped, and counted in [StepStats]. Wait for the
+// goroutines that the function has started.
 type Emit[T any] = typed.Emit[T]
 
 // Pipeline is a set of connected steps. Create one with [New], add steps starting with [Read], then call [Pipeline.Run].

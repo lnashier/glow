@@ -1,8 +1,12 @@
 package pipe
 
 import (
+	"context"
+	"errors"
 	"sync"
 	"time"
+
+	"github.com/lnashier/glow"
 )
 
 // StepStats reports what a step has done. Values are totals for all replicas and all runs.
@@ -17,6 +21,7 @@ type StepStats struct {
 	Out     int // items emitted
 	Retries int // calls repeated after an error, see [Retry]
 	Failed  int // items that still failed after all the retries
+	Late    int // items dropped because they were emitted after the function had returned, see [Emit]
 
 	Idle    time.Duration // waiting for input, or for the run to end
 	Busy    time.Duration // in the function of the step; for Read, this includes waiting for the input
@@ -66,7 +71,12 @@ type meter struct {
 	times    [activities]time.Duration
 	emitting int // number of emits in progress, the function can emit from more than one goroutine
 
-	in, out, retries, failed int
+	call    uint64        // number of the current or the last call of the function
+	open    bool          // set until that call returns
+	cut     uint64        // the last call that was cut short because the run was ending
+	drained chan struct{} // closed when no emit is in progress anymore, nil unless a call waits for that
+
+	in, out, retries, failed, late int
 }
 
 // epoch is where the clock starts. Only the difference between two readings matters.
@@ -130,22 +140,105 @@ func (m *meter) emit(n int, send func()) {
 		return
 	}
 	m.mu.Lock()
+	m.emitBegin(n)
+	m.mu.Unlock()
+
+	defer m.emitEnd()
+	send()
+}
+
+// emitBegin counts an emit in progress. The caller must hold the lock.
+func (m *meter) emitBegin(n int) {
 	m.out += n
 	m.emitting++
 	if m.now == busy {
 		m.switchTo(blocked)
 	}
+}
+
+func (m *meter) emitEnd() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.emitting--
+	if m.emitting > 0 {
+		return
+	}
+	if m.now == blocked {
+		m.switchTo(busy)
+	}
+	if m.drained != nil {
+		close(m.drained)
+		m.drained = nil
+	}
+}
+
+// begin is called before each call of a function that can emit, and returns the number of the call.
+func (m *meter) begin() uint64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.call++
+	m.open = true
+	return m.call
+}
+
+// end is called after the call has returned err. What the function emits from then on is late.
+//
+// It waits for emits in progress, which come from goroutines that the function didn't wait for. They were in time, so the
+// data must not be lost. If the call has failed, the data doesn't matter.
+func (m *meter) end(ctx context.Context, call uint64, err error) {
+	m.mu.Lock()
+	m.open = false
+	if ctx.Err() != nil || m.unneeded() {
+		m.cut = call
+	}
+	var drained chan struct{}
+	if m.emitting > 0 && (err == nil || errors.Is(err, glow.ErrNodeGoingAway)) {
+		drained = make(chan struct{})
+		m.drained = drained
+	}
 	m.mu.Unlock()
 
-	defer func() {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		m.emitting--
-		if m.emitting == 0 && m.now == blocked {
-			m.switchTo(busy)
-		}
-	}()
+	if drained != nil {
+		<-drained
+	}
+}
+
+// inTime reports whether the call is still running, and counts a late item otherwise. The caller must hold the lock.
+func (m *meter) inTime(call uint64) bool {
+	if m.open && m.call == call {
+		return true
+	}
+	// It is normal to drop data when the run is ending or nobody needs it
+	if call != m.cut && !m.unneeded() {
+		m.late++
+	}
+	return false
+}
+
+// emitFrom is like emit for one item of a call. It returns false if the item is late, and doesn't send it.
+func (m *meter) emitFrom(call uint64, send func()) bool {
+	m.mu.Lock()
+	if !m.inTime(call) {
+		m.mu.Unlock()
+		return false
+	}
+	m.emitBegin(1)
+	m.mu.Unlock()
+
+	defer m.emitEnd()
 	send()
+	return true
+}
+
+// keepFrom calls keep, which must be fast, unless the item is late. Calls of keep don't overlap.
+func (m *meter) keepFrom(call uint64, keep func()) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.inTime(call) {
+		return false
+	}
+	keep()
+	return true
 }
 
 func (m *meter) addTo(s *StepStats) {
@@ -158,13 +251,24 @@ func (m *meter) addTo(s *StepStats) {
 	s.Out += m.out
 	s.Retries += m.retries
 	s.Failed += m.failed
+	s.Late += m.late
 	s.Idle += m.times[idle]
 	s.Busy += m.times[busy]
 	s.Waiting += m.times[waiting]
 	s.Blocked += m.times[blocked]
 }
 
-// metered returns an emit that is measured.
+// sending calls f with an emit that is measured, and drops what f emits after it has returned.
+func sending[T any](ctx context.Context, m *meter, emit Emit[T], f func(Emit[T]) error) error {
+	call := m.begin()
+	err := f(func(data T) (ok bool) {
+		return m.emitFrom(call, func() { ok = emit(data) }) && ok && !m.unneeded()
+	})
+	m.end(ctx, call, err)
+	return err
+}
+
+// metered returns an emit that is measured, for functions that never emit late.
 func metered[T any](m *meter, emit Emit[T]) Emit[T] {
 	if m == nil {
 		return emit
