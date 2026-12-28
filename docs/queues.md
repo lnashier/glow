@@ -9,7 +9,8 @@ implementation. You choose the queue, and you can write your own.
 | `pipe/diskqueue`   | One process, without a server. Messages are kept on the local disk and survive a crash.       |
 | Your own           | Everything else, such as a hosted queue, a message broker or a database that several machines share. |
 
-What happens to an item once it is in a pipeline is explained in the [guide to acknowledgements](acknowledgements.md).
+What happens to an item once it is in a pipeline is explained in the [guide to acknowledgements](acknowledgements.md). To let
+several machines share a queue, see [run on several machines](shared-queue.md).
 
 ## Bring your own queue
 

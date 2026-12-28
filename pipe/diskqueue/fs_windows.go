@@ -95,7 +95,7 @@ func patiently(f func() error) error {
 	return err
 }
 
-// diskFull reports whether there was no space.
+// diskFull reports whether there was no space. Windows never returns ENOSPC, but the simulated disk of the tests does.
 func diskFull(err error) bool {
-	return errors.Is(err, errorDiskFull) || errors.Is(err, errorHandleDiskFull) || errors.Is(err, errorDiskQuota)
+	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, errorDiskFull) || errors.Is(err, errorHandleDiskFull) || errors.Is(err, errorDiskQuota)
 }

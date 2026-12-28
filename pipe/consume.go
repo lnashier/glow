@@ -84,6 +84,8 @@ func Consume[T any](p *Pipeline, source Source[T], opt ...StepOpt) Stream[T] {
 		if source == nil {
 			return glow.ErrNodeFunctionMissing
 		}
+		var zero T
+		_, messages := any(zero).(Message)
 		_, err := typed.AddSource(p.net, key, func(ctx context.Context, emit Emit[T]) error {
 			c := trackedOf(ctx)
 			if c == nil {
@@ -116,6 +118,9 @@ func Consume[T any](p *Pipeline, source Source[T], opt ...StepOpt) Stream[T] {
 				a := in.accept(receiveCtx, d.ID, d.Attempt, d.Ack, d.Release)
 				if a == nil {
 					return false
+				}
+				if messages {
+					a.headers = any(d.Item).(Message).Headers
 				}
 				c.sendAs(&a.origin, func() { emit(d.Item) })
 				return true
@@ -203,6 +208,7 @@ type accepted struct {
 	since   time.Duration // when it was accepted
 	settled bool          // set when Ack or Release is about to be called, guarded by the intake
 	id      string
+	headers map[string]string // of the message, nil if the item is not one
 	attempt int
 	ack     func(context.Context) error
 	release func(context.Context, Redelivery) error

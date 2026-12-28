@@ -34,8 +34,8 @@ err := p.Run(ctx)
 
 Glow is not a good fit for:
 
-- **Work spread over several machines.** Glow runs in one process. Use a message queue or a workflow engine between
-  processes.
+- **A cluster that manages itself.** Glow runs in one process. Several processes can share a queue that you bring, see
+  [how](docs/shared-queue.md), but Glow doesn't start, stop or find them.
 - **State that must survive a crash.** Glow keeps data in memory only. Use `Consume` with a source that can deliver an
   item again. Running totals and other state of your steps are still lost.
 - **Tight loops over data in memory.** Passing an item to the next step costs up to a microsecond. A plain `for` loop is
@@ -178,6 +178,9 @@ unstored.Redeliver(pipe.Exponential(time.Second, time.Minute))
 
 Glow works with any queue. It comes with one on the local disk, and one in memory for tests. To use a hosted queue, a broker or
 a database, [bring your own](docs/queues.md): it takes two methods, and there are tests to check them.
+
+With `Versions`, old and new versions of a program can share a queue, and `HeadersOf` helps to follow an item from one program to
+the next. See how to [run on several machines](docs/shared-queue.md).
 
 An item can be processed more than once. See the [guide to acknowledgements](docs/acknowledgements.md).
 

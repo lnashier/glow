@@ -49,10 +49,16 @@ jobs:
         run: go test -race ./...
       - name: Test the queue
         if: runner.os == 'Windows'
-        run: go test ./pipe/diskqueue ./pipe/memqueue
+        run: go test ./pipe/diskqueue ./pipe/memqueue ./internal/queueserver
+      # The next steps run even if one before them has failed, to see everything at once
       - name: Kill processes that use a queue
+        if: ${{ !cancelled() }}
         run: go test ./pipe/diskqueue -run TestKill -kills 1000 -v
+      - name: Kill processes that share a queue
+        if: ${{ !cancelled() }}
+        run: go test ./internal/queueserver -run TestKillProcesses -kills 100 -v
       - name: Random crashes
+        if: ${{ !cancelled() }}
         run: go test ./pipe/diskqueue -run xxx -fuzz FuzzRandomCrash -fuzztime 30s
 
   windows:

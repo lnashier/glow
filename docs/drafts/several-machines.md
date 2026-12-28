@@ -1,6 +1,6 @@
 # Plan: run on several machines
 
-Status: approved on 2026-12-27, not built yet. Builds on [survive a crash](survive-a-crash.md), which is built.
+Status: approved on 2026-12-27, steps 1 to 3 are built. Builds on [survive a crash](survive-a-crash.md), which is built.
 
 ## Summary
 
@@ -146,6 +146,8 @@ unreadable.Filter(not(tooNew)).Capture(reject)
 - `Versions(codec, write, alsoRead...)` returns a codec that writes version 2, and reads versions 2 and 1.
 - `Through` puts the version into a header of the message. `Decode` compares it before it decodes, and fails with `ErrVersion` if it
   doesn't know the version. Messages without the header are decoded, so nothing changes for those who don't use versions.
+- `NewMessage(ctx, codec, item)` does the same for messages that a function publishes on its own, so two programs can use versions too.
+  It also sets the ID, and passes the headers on.
 - `MaxDeliveries` still sets the message aside if no new process ever comes.
 
 Without versions, JSON ignores fields it doesn't know, so an old process loses them silently. The guide explains the usual rule:
@@ -191,7 +193,7 @@ to add machines. You have the queue, so ask it directly, Glow doesn't need an in
 
 The tests need a queue that several processes share, without installing a product. A small server for tests only, in an `internal`
 package, offers `diskqueue` over HTTP, with leases like a hosted queue. Its client is one more adapter, so it has to pass
-`queuetest` as well. It is not meant for users, and the docs don't mention it.
+`queuetest` as well. It is not meant for users. The `workers` example uses it in place of a hosted queue.
 
 ## Steps
 

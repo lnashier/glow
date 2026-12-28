@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/lnashier/glow"
@@ -39,7 +40,7 @@ type Message struct {
 	// even after a restart. Messages with the same ID are copies. A queue doesn't have to remove them.
 	ID      string
 	Key     string            // groups messages that belong together, optional
-	Headers map[string]string // anything else, such as a trace, optional
+	Headers map[string]string // anything else, such as a trace, optional. Names that start with glow- are reserved
 	Body    []byte
 }
 
@@ -80,6 +81,11 @@ func decode[T any](s Stream[Message], codec Codec[T], opt []StepOpt) (Stream[T],
 	var f func(context.Context, Message, Emit[T]) error
 	if codec != nil {
 		f = func(_ context.Context, m Message, emit Emit[T]) error {
+			if v, ok := codec.(versions); ok {
+				if err := v.check(m); err != nil {
+					return Permanent(err)
+				}
+			}
 			item, err := codec.Decode(m.Body)
 			if err != nil {
 				return Permanent(fmt.Errorf("decode message: %w", err))
@@ -89,6 +95,9 @@ func decode[T any](s Stream[Message], codec Codec[T], opt []StepOpt) (Stream[T],
 		}
 	}
 	ok, failed := TryMap(s, f, opt...)
+	if err := checkVersions(codec); err != nil {
+		s.p.reject(ok.step.upstream[0], err)
+	}
 	ok.step.makes = "" // it is the same item in another form
 	return ok, failed
 }
@@ -100,7 +109,7 @@ func decode[T any](s Stream[Message], codec Codec[T], opt []StepOpt) (Stream[T],
 //
 // It returns the items, and the messages that can't be decoded. Both streams must be used. An item that comes from [Consume] is
 // acknowledged once it is in the queue. It keeps its ID, so copies made by a crash at the wrong moment have the same one. Items
-// without an ID get one.
+// without an ID get one. The headers of the message that an item comes from are passed on, see [WithHeaders].
 //
 // The run doesn't end by itself, because more messages could come. When it is stopped, messages that are not processed yet stay
 // in the queue for the next run. [Stream.Collect] and [Stream.Count] cover only the current run.
@@ -189,7 +198,7 @@ func (p *publisher[T]) run(ctx context.Context, in <-chan any) error {
 				continue
 			}
 			p.meter.count()
-			l, err := p.pack(d)
+			l, err := p.pack(ctx, d)
 			if err != nil {
 				if l.origin != nil && ctx.Err() == nil {
 					l.origin.fail()
@@ -206,19 +215,30 @@ func (p *publisher[T]) run(ctx context.Context, in <-chan any) error {
 	}
 }
 
-func (p *publisher[T]) pack(data any) (letter, error) {
+func (p *publisher[T]) pack(ctx context.Context, data any) (letter, error) {
 	data, from := open(data)
 	l := letter{origin: from}
 	// The type is right, unless it is nil of an interface type, and that is the zero value
 	item, _ := data.(T)
-	body, err := p.codec.Encode(item)
-	if err != nil {
-		return l, fmt.Errorf("encode item: %w", err)
-	}
-	l.message.Body = body
 	if from != nil {
-		l.message.ID = from.id()
+		ctx = &tracked{Context: ctx, in: from}
 	}
+	m, err := NewMessage(ctx, p.codec, item)
+	if err != nil {
+		return l, err
+	}
+	if p.step.headers != nil {
+		for name, value := range p.step.headers(ctx) {
+			if strings.HasPrefix(name, reservedHeader) {
+				return l, fmt.Errorf("%w: %s is reserved", ErrBadHeaders, name)
+			}
+			if m.Headers == nil {
+				m.Headers = make(map[string]string)
+			}
+			m.Headers[name] = value
+		}
+	}
+	l.message = m
 	if l.message.ID == "" {
 		// Set it here and not in the queue, so that it stays the same if the message is published again
 		l.message.ID = rand.Text()

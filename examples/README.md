@@ -18,6 +18,8 @@ To check that all the examples run and stop cleanly:
 
 [Ingest Events From A Queue](ingest/README.md)
 
+[Several Processes On Shared Queues](workers/README.md)
+
 ## Deprecated
 
 These examples use package `flow`, see [how to migrate](../docs/migrating-from-flow.md).

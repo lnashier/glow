@@ -103,6 +103,8 @@ type step struct {
 	consume     bool  // set if the step reads from a Source
 	queue       Queue // read by the step, nil if its Source is not a Queue
 	publishes   bool  // set if the step is the first one of Through
+	headersSet  bool
+	headers     func(context.Context) map[string]string // for messages published by Through
 	inFlightSet bool
 	inFlight    int
 	intake      atomic.Pointer[intake] // of the current run
@@ -264,6 +266,9 @@ func (p *Pipeline) append(kind string, s *step, opt []StepOpt, upstream ...*step
 	if s.bufferSet && (s.buffer < 0 || len(upstream) == 0) {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w: number must not be negative, and Read has no input", s.key, ErrBadBuffer))
 	}
+	if s.headersSet && (!s.publishes || s.headers == nil) {
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: a function is needed, and only for Through", s.key, ErrBadHeaders))
+	}
 	if s.inFlightSet && (!s.consume && !s.publishes || s.inFlight < 1) {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w: number must be positive, and is only for Consume and Through", s.key, ErrBadMaxInFlight))
 	}
@@ -285,6 +290,13 @@ func (p *Pipeline) append(kind string, s *step, opt []StepOpt, upstream ...*step
 		}
 	}
 	return p.connect(s, upstream)
+}
+
+// reject makes Run return an error for the step.
+func (p *Pipeline) reject(s *step, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.errs = append(p.errs, fmt.Errorf("%s: %w", s.key, err))
 }
 
 // appendPart adds a step that is a part of another one.
