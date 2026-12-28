@@ -58,9 +58,9 @@ Three nodes, 32 bytes of data, buffered links, Go 1.27, Apple M1 Max:
 
 |                                  | Per item | Allocations |
 |----------------------------------|----------|-------------|
-| Untyped nodes                    | ~570 ns  | 3           |
-| Typed nodes                      | ~610 ns  | 4           |
-| Plain typed channels, no network | ~90 ns   | 0           |
+| Untyped nodes                    | ~300 ns  | 2           |
+| Typed nodes                      | ~330 ns  | 3           |
+| Plain typed channels, no network | ~70 ns   | 0           |
 
 ## Design notes
 

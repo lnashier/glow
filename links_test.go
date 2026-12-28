@@ -131,3 +131,55 @@ func TestDistributorSize(t *testing.T) {
 		})
 	}
 }
+
+// A node in a cycle may have to receive its own data before it can send more.
+func TestCycleDoesNotBlock(t *testing.T) {
+	const rounds = 500
+	countdown := func(done *atomic.Int64) glow.NodeOpt {
+		return glow.EmitFunc(func(_ context.Context, data any, emit func(any)) error {
+			if n := data.(int); n > 0 {
+				emit(n - 1)
+				return nil
+			}
+			done.Add(1)
+			return glow.ErrNodeGoingAway
+		})
+	}
+	seed := glow.EmitFunc(func(_ context.Context, _ any, emit func(any)) error {
+		emit(rounds)
+		return nil
+	})
+	forward := glow.BasicFunc(func(_ context.Context, data any) (any, error) { return data, nil })
+	streamed := glow.StreamFunc(func(_ context.Context, in <-chan any, emit func(any)) error {
+		for data := range in {
+			emit(data)
+		}
+		return nil
+	})
+
+	for name, links := range map[string][][2]string{
+		"self":   {{"seed", "count"}, {"count", "count"}},
+		"node":   {{"seed", "count"}, {"count", "forward"}, {"forward", "count"}},
+		"stream": {{"seed", "count"}, {"count", "stream"}, {"stream", "count"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var done atomic.Int64
+			net := glow.New()
+			nodes := map[string]glow.NodeOpt{"seed": seed, "count": countdown(&done), "forward": forward, "stream": streamed}
+			for _, link := range links {
+				for _, key := range link {
+					if _, err := net.Node(key); err != nil {
+						addNode(t, net, key, nodes[key])
+					}
+				}
+				addLink(t, net, link[0], link[1])
+			}
+			if err := wait(t, run(context.Background(), net)); err != nil {
+				t.Fatal(err)
+			}
+			if done.Load() != 1 {
+				t.Error("data did not go around the cycle")
+			}
+		})
+	}
+}

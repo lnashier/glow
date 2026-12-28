@@ -321,13 +321,20 @@ type Result[T any] struct {
 }
 
 // Value returns the result of the last run. It returns the zero value while the pipeline is running, and after a run that
-// returned an error.
+// returned an error. Use [Result.Get] to tell that apart from a result that is zero.
 func (r *Result[T]) Value() T {
+	v, _ := r.Get()
+	return v
+}
+
+// Get returns the result of the last run, and whether there is one. There is none before the first run, while the pipeline
+// is running, and after a run that returned an error.
+func (r *Result[T]) Get() (T, bool) {
 	if v := r.value.Load(); v != nil {
-		return *v
+		return *v, true
 	}
 	var zero T
-	return zero
+	return zero, false
 }
 
 func addNode[In, Out any](p *Pipeline, key string, m *meter, f func(context.Context, In, Emit[Out]) error, opt []glow.NodeOpt) error {

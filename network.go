@@ -141,6 +141,7 @@ func (n *Network) up(r *run) error {
 
 	n.log.Debug("network is up", "nodes", len(nodes))
 
+	r.looped = n.looped()
 	wg, netCtx := errgroup.WithContext(r.ctx)
 
 	var mu sync.Mutex

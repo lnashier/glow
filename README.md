@@ -92,6 +92,8 @@ func main() {
 }
 ```
 
+`Value` returns zero when there is no result, for example after a run that failed. `Get` also tells whether there is one.
+
 `Run` blocks until all the input is processed, a step fails, or the pipeline is stopped. Mistakes made while building the
 pipeline, such as a stream that goes nowhere, are returned by `Run` before any data is read.
 

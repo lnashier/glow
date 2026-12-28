@@ -389,44 +389,21 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 
 		nf = n.wrap(r, node, nf)
 		nodeWg, nodeCtx := errgroup.WithContext(ctx)
-		nodeDataCh := make(chan any)
-		// emitCtx is done when the function has returned, data emitted after that is dropped
-		emitCtx, returned := context.WithCancel(nodeCtx)
-		defer returned()
-		emitDone := emitCtx.Done()
-
 		// The function is told to stop when seeding stops, but the data it has already produced is still sent.
 		seedingCtx, seedingCancel := context.WithCancel(nodeCtx)
 		defer seedingCancel()
 		defer context.AfterFunc(r.seedCtx, seedingCancel)()
 
 		nodeWg.Go(func() error {
+			emit, finish := n.output(nodeCtx, r, node, egress)
+			defer finish()
 			// A seed node has no incoming data to pass to the function.
-			defer returned()
-			nodeErr := nf(seedingCtx, nil, func(nodeData any) {
-				select {
-				case <-emitDone:
-				case nodeDataCh <- nodeData:
-				}
-			})
+			nodeErr := nf(seedingCtx, nil, emit)
 			if errors.Is(nodeErr, context.Canceled) && r.seedCtx.Err() != nil && nodeCtx.Err() == nil {
 				// Stopping is not a failure
 				return nil
 			}
 			return nodeErr
-		})
-
-		nodeWg.Go(func() error {
-			for {
-				select {
-				case <-emitDone:
-					return nil
-				case nodeData := <-nodeDataCh:
-					if !n.send(ctx, node, egress, nodeData) {
-						return nil
-					}
-				}
-			}
 		})
 
 		if err := nodeWg.Wait(); err != nil {
@@ -460,15 +437,9 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 
 		for _, ingressLink := range ingress {
 			nodeWg.Go(func() error {
-				inDataWg, inDataCtx := errgroup.WithContext(nodeCtx)
-				nodeDataCh := make(chan any)
-				// emitCtx is done after the last call, data emitted after that is dropped
-				emitCtx, finished := context.WithCancel(inDataCtx)
-				defer finished()
-				emitDone := emitCtx.Done()
-
-				inDataWg.Go(func() error {
-					defer finished()
+				process := func() error {
+					emit, finish := n.output(nodeCtx, r, node, egress)
+					defer finish()
 					for {
 						select {
 						case <-departed:
@@ -478,7 +449,7 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 						select {
 						case <-departed:
 							return ErrNodeGoingAway
-						case <-inDataCtx.Done():
+						case <-nodeCtx.Done():
 							return nil
 						case inData, ok := <-ingressLink.ch.data:
 							if !ok {
@@ -487,33 +458,14 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 							ingressLink.tally.Add(1)
 							n.logData(ctx, "data received", ingressLink.x, node, inData)
 
-							nodeErr := nf(inDataCtx, inData, func(nodeData any) {
-								select {
-								case <-emitDone:
-								case nodeDataCh <- nodeData:
-								}
-							})
-							if nodeErr != nil {
-								return nodeErr
+							if err := nf(nodeCtx, inData, emit); err != nil {
+								return err
 							}
 						}
 					}
-				})
+				}
 
-				inDataWg.Go(func() error {
-					for {
-						select {
-						case <-emitDone:
-							return nil
-						case nodeData := <-nodeDataCh:
-							if !n.send(nodeCtx, node, egress, nodeData) {
-								return nil
-							}
-						}
-					}
-				})
-
-				if err := inDataWg.Wait(); err != nil {
+				if err := process(); err != nil {
 					if errors.Is(err, ErrNodeGoingAway) {
 						n.log.Debug("node is going away", "node", node.Key())
 						depart()
@@ -650,13 +602,9 @@ func (n *Network) streamUp(ctx context.Context, r *run, node *Node, ingress, egr
 	})
 	nodeWg.Go(func() error {
 		defer close(returned)
-		out := newOutlet(nodeCtx)
-		defer out.close()
-		err := f(nodeCtx, nil, func(data any) {
-			out.send(func(ctx context.Context) {
-				n.send(ctx, node, egress, data)
-			})
-		})
+		emit, finish := n.output(nodeCtx, r, node, egress)
+		defer finish()
+		err := f(nodeCtx, nil, emit)
 		if errors.Is(err, ErrNodeGoingAway) {
 			n.log.Debug("node is going away", "node", node.Key())
 			return nil
@@ -671,45 +619,57 @@ func (n *Network) streamUp(ctx context.Context, r *run, node *Node, ingress, egr
 	return nil
 }
 
-// outlet lets a function send data directly to the links, but only until it is closed.
-// Links are closed after that, and sending over a closed link would crash the process.
-type outlet struct {
-	ctx    context.Context
-	cancel context.CancelFunc
+// output returns a function that sends data to the next nodes, and a function that must be called when nothing is going to be
+// emitted anymore. It waits for the data on the way, and drops data that is emitted later: links may be closed then, and
+// sending over a closed link would crash the process.
+func (n *Network) output(ctx context.Context, r *run, node *Node, egress []*Link) (emit func(any), finish func()) {
+	emitCtx, cancel := context.WithCancel(ctx)
 
-	mu      sync.Mutex
-	closed  bool
-	sending sync.WaitGroup
-}
-
-func newOutlet(ctx context.Context) *outlet {
-	o := &outlet{}
-	o.ctx, o.cancel = context.WithCancel(ctx)
-	return o
-}
-
-// send calls f, or does nothing if the outlet is closed.
-func (o *outlet) send(f func(context.Context)) {
-	o.mu.Lock()
-	if o.closed {
-		o.mu.Unlock()
-		return
+	if r.looped[node] {
+		// The node may be waiting for itself: it takes the next item only after it has sent this one, and that may have to
+		// go around the cycle. So another goroutine sends the data.
+		ch := make(chan any)
+		done := emitCtx.Done()
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			for {
+				select {
+				case <-done:
+					return
+				case data := <-ch:
+					if !n.send(ctx, node, egress, data) {
+						return
+					}
+				}
+			}
+		})
+		emit = func(data any) {
+			select {
+			case <-done:
+			case ch <- data:
+			}
+		}
+		return emit, func() {
+			cancel()
+			wg.Wait()
+		}
 	}
-	o.sending.Add(1)
-	o.mu.Unlock()
 
-	defer o.sending.Done()
-	f(o.ctx)
-}
-
-// close drops the data that is still being sent, and waits until nothing uses the links.
-func (o *outlet) close() {
-	o.mu.Lock()
-	o.closed = true
-	o.mu.Unlock()
-
-	o.cancel()
-	o.sending.Wait()
+	var mu sync.RWMutex // held for reading while data is sent
+	finished := false
+	emit = func(data any) {
+		mu.RLock()
+		defer mu.RUnlock()
+		if !finished {
+			n.send(emitCtx, node, egress, data)
+		}
+	}
+	return emit, func() {
+		cancel()
+		mu.Lock()
+		defer mu.Unlock()
+		finished = true
+	}
 }
 
 // send passes data to the next nodes. It returns false if ctx is done first.

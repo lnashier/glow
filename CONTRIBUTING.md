@@ -28,6 +28,7 @@ When contributing code, please follow these guidelines:
 4. **Tests**: If you're adding new functionality or fixing a bug, please include tests to ensure that your changes work
    as expected and do not introduce regressions.
    Run `go test -race ./...` and `./examples/run.sh` before opening a pull request.
+   After changing how data moves, also try random pipelines for a while: `go test ./pipe -fuzz FuzzRandom -fuzztime 1m`.
 
 5. **Documentation**: Update any relevant documentation, including code comments, README files, and user guides, to
    reflect your changes. Write plainly and address the reader as "you". Start code comments with what the function does,

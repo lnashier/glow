@@ -62,8 +62,8 @@ measures includes retries, delays and waiting for the next step.
 
 ## Design notes
 
-- **Metrics are always on** because you need them most when something is already wrong. In a benchmark of steps that do no
-  work, they added about 7%.
+- **Metrics are always on** because you need them most when something is already wrong. They cost about 0.1 µs per item
+  and step, measured on an Apple M1 Max.
 - **You read the values; Glow doesn't push them.** That way there is no interface to implement, and no dependency on a metrics
   library.
 - **Values are per step, not per replica.** Replicas do the same work, so the difference between them is mostly noise.

@@ -30,6 +30,8 @@ type run struct {
 	seedCancel context.CancelFunc
 	// stopped is set when Network.Stop has ended the run.
 	stopped bool
+	// looped has the nodes that may receive their own data again.
+	looped map[*Node]bool
 	// graceExceeded is set when the grace period has run out.
 	graceExceeded bool
 }

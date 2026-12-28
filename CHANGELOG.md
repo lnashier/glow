@@ -25,6 +25,7 @@
 - `Take` passes on the first items and ends the input, so a pipeline can use only a part of endless input.
 - `pipe.Buffer` lets items wait in front of a step that is slow now and then.
 - `pipe.MergeAs` is `Merge` with a key for errors, metrics and drawings.
+- `Result.Get` tells a result that is zero apart from no result.
 - `Pipeline.Stats` reports what each step has done: items in and out, retries, failures, and where its time went.
 - `NodeError` tells which node has failed.
 - `StopOnDone` stops gracefully when the context passed to `Start` or `Run` is done.
@@ -39,6 +40,11 @@
 - `Size` was ignored for all but the first link of a distributor. The largest size counts now.
 - `AddLink` panicked on a negative `Size`. It returns `ErrBadLinkSize` now.
 - Pipelines with replicas could hang in tests that use `testing/synctest`.
+
+### Improved
+
+- Passing data takes about half the time in networks, and about a sixth less in pipelines. Nodes send data without the help
+  of another goroutine, unless they are part of a cycle.
 
 ## v0.4.0 (2026-12-26)
 
