@@ -100,7 +100,9 @@ type step struct {
 	maxOpenSet bool
 	maxOpen    int
 
-	consume     bool // set if the step reads from a Source
+	consume     bool  // set if the step reads from a Source
+	queue       Queue // read by the step, nil if its Source is not a Queue
+	publishes   bool  // set if the step is the first one of Through
 	inFlightSet bool
 	inFlight    int
 	intake      atomic.Pointer[intake] // of the current run
@@ -262,8 +264,8 @@ func (p *Pipeline) append(kind string, s *step, opt []StepOpt, upstream ...*step
 	if s.bufferSet && (s.buffer < 0 || len(upstream) == 0) {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w: number must not be negative, and Read has no input", s.key, ErrBadBuffer))
 	}
-	if s.inFlightSet && (!s.consume || s.inFlight < 1) {
-		p.errs = append(p.errs, fmt.Errorf("%s: %w: number must be positive, and is only for Consume", s.key, ErrBadMaxInFlight))
+	if s.inFlightSet && (!s.consume && !s.publishes || s.inFlight < 1) {
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: number must be positive, and is only for Consume and Through", s.key, ErrBadMaxInFlight))
 	}
 	if s.retry && !s.callable {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w: not supported by the step", s.key, ErrBadRetry))

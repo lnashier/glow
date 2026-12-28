@@ -126,6 +126,8 @@ compile.
 | `Merge`, `MergeAs`              | Joins streams of the same type.                                            |
 | `Capture`, `TryCapture`         | Consumes the items.                                                        |
 | `MaxDeliveries`                 | Sets aside items that the source has delivered too many times.             |
+| `Decode`                        | Turns messages of a queue back into items.                                 |
+| `Through`                       | Saves items in a queue, and goes on with what the queue delivers.          |
 | `Redeliver`                     | Gives items back to the source of `Consume`, to be delivered again.        |
 | `Collect`, `Count`              | Returns all the items, or their number, after the run.                     |
 
@@ -171,6 +173,9 @@ orders := pipe.Consume(p, queue)
 unstored := pipe.TryCapture(orders, store)
 unstored.Redeliver(pipe.Exponential(time.Second, time.Minute))
 ```
+
+`Through` saves the result of an expensive step in a queue, so that a crash doesn't repeat the step. Glow has only a queue in
+memory so far, for tests. Implement `Queue` for the one you use.
 
 An item can be processed more than once. See the [guide to acknowledgements](docs/acknowledgements.md).
 

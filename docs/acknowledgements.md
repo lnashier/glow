@@ -70,6 +70,55 @@ A message that was delivered more than 10 times goes to the second stream.
 - **A crash counts for every item in progress**, as nobody can know which one has caused it. Don't set the number too low, and
   store the items that were set aside, so that you can publish the healthy ones again.
 
+## Store items in a queue
+
+Some sources can't deliver an item again, such as an HTTP request. Publish the item to a queue first, answer the caller, and read
+it from the queue:
+
+```go
+// In the HTTP handler. The item is safe when Publish returns nil.
+err := queue.Publish(ctx, pipe.Message{ID: order.ID, Body: body})
+
+// In the pipeline
+fresh, exhausted := pipe.MaxDeliveries(pipe.Consume(p, queue), 10)
+orders, unreadable := pipe.Decode(fresh, pipe.JSON[Order]())
+```
+
+A `Queue` is a `Source` of messages that also has `Publish`. `Decode` turns messages back into items, and returns those that it
+can't decode as a stream. `JSON` is the only codec included. To use another format, implement `Codec`, which has two methods.
+
+**Glow has only a queue in memory so far**, in package `memqueue`. It is for tests, as its messages are lost with the process.
+For anything else, implement `Queue` for the one you use.
+
+### In the middle of a pipeline
+
+`Through` saves the result of an expensive step, so that a crash doesn't repeat that step:
+
+```go
+transcripts, unreadable := pipe.Through(audio.Map(transcribe), queue, pipe.JSON[Transcript]())
+```
+
+Once an item is in the queue, it is acknowledged to its source. The next steps get it from the queue.
+
+- **The run doesn't end by itself**, as more messages could come. Stop it. Messages left in the queue are processed in the next
+  run.
+- **Copies are possible**, when the process crashes after publishing and before the acknowledgement. They have the same ID.
+- **Each `Through` needs a queue of its own.** `Run` returns `ErrQueueReused` if a pipeline reads from the same one twice.
+- **If the queue is full, `Through` waits.** When the run is stopped meanwhile, items that come from `Consume` go back to their
+  source. Items that come from `Read` can't, and are lost if the grace period runs out. `Run` returns `ErrGraceExceeded` then.
+- **Items that arrive during one call of `Publish` go into the next one together**, up to 1000. So there are few calls when they
+  are slow, and nobody has to wait for a batch.
+
+### Test your own queue
+
+Package `queuetest` checks whether a queue does what Glow needs:
+
+```go
+func TestQueue(t *testing.T) {
+	queuetest.Run(t, func(t *testing.T) pipe.Queue { return newQueue(t) })
+}
+```
+
 ## Write a source
 
 A source has one method:

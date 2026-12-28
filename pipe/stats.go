@@ -125,6 +125,13 @@ func (m *meter) received() {
 	m.switchTo(busy)
 }
 
+// count is like received, for a node that does several things at the same time.
+func (m *meter) count() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.in++
+}
+
 func (m *meter) retried() {
 	if m == nil {
 		return

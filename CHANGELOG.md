@@ -23,6 +23,8 @@
 - `pipe.Consume` reads from a `Source` that has to know when an item is done, such as a queue. An item is acknowledged after
   everything made from it is done, so none is lost in a crash. `Redeliver` gives items back, `DeliveryOf` returns an ID to
   make inserts safe to repeat, and `MaxDeliveries` sets aside items that crash the process again and again.
+- `pipe.Queue` is a source that messages can be published to. `Decode` turns messages back into items, and `Through` saves items
+  in a queue in the middle of a pipeline. Package `memqueue` has a queue for tests, and `queuetest` has tests for queues.
 - `pipe.Batch` groups items by count and time. `pipe.BatchBy` does the same for each key.
 - `pipe.Rate` limits how many calls a step makes in a period of time.
 - `Take` passes on the first items and ends the input, so a pipeline can use only a part of endless input.

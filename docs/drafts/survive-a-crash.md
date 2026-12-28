@@ -1,6 +1,6 @@
 # Plan: survive a crash
 
-Status: approved on 2026-12-27, steps 0 to 2 are built.
+Status: approved on 2026-12-27, steps 0 to 3 are built.
 
 ## Summary
 
@@ -250,7 +250,9 @@ transcripts, unreadable := pipe.Through(audio.Map(transcribe), transcriptQueue, 
   the item as `Message.ID`, so both copies have the same one. After a `Read` there is no ID, and the queue sets one.
 - **The run doesn't end by itself**, as the queue can't know that nothing more will come. It runs until it is stopped, and `Collect`
   and `Count` then cover only this run. Published items that are not processed yet stay in the queue for the next run.
-- **If the queue is full, `Through` waits** and tries again. Other errors of `Publish` end the run.
+- **If the queue is full, `Through` waits** and tries again. When the run is stopped meanwhile, nothing takes messages out of the
+  queue anymore, so items from `Consume` are released, uncounted, instead of using up the grace period. Other errors of
+  `Publish` end the run, unless `Retry` is used.
 
 The queue in memory is for tests. It loses its items with the process.
 
@@ -272,7 +274,7 @@ An append-only log, split into files, using only the standard library.
 
 | Problem                              | What the queue does                                                                              |
 |--------------------------------------|--------------------------------------------------------------------------------------------------|
-| `MaxBytes` is reached, or the disk is full | `Publish` returns `ErrFull` at once, so an HTTP handler can answer 503. A half-written record is removed. |
+| `MaxBytes` is reached, or the disk is full | `Publish` returns `pipe.ErrQueueFull` at once, so an HTTP handler can answer 503. A half-written record is removed. |
 | A sync fails                         | `Publish` fails, also for all calls sharing the sync, and so does everything after it until the queue is opened again. Trying the sync again is not safe, as the system may have dropped the data. |
 | Bad record in the last group written | It was never confirmed to the caller. `Open` drops that group from the bad record on.            |
 | Bad record before a later group      | Stored data is damaged, as a group is only written after the previous one was synced. `Open` returns `ErrDamaged` with the file and position. With the option `SkipDamaged`, it goes on after the damage and reports what was skipped. |

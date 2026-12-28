@@ -25,6 +25,7 @@ const (
 	finished   uint32 = 1 << iota // a part of the work was done, not only skipped
 	givenBack                     // the item has to be delivered again
 	itemFailed                    // the item has ended the run
+	cutShort                      // a part of the work was given up because the run is stopping
 )
 
 // done ends one piece of work.
@@ -200,10 +201,13 @@ type run struct {
 	once   sync.Once
 	failed chan struct{} // closed when the run has to end because of failure
 	reason error
+
+	stopOnce sync.Once
+	stopped  chan struct{} // closed when a Consume step was told to stop
 }
 
 func newRun() *run {
-	return &run{failed: make(chan struct{})}
+	return &run{failed: make(chan struct{}), stopped: make(chan struct{})}
 }
 
 func (r *run) fail(err error) {
@@ -211,6 +215,10 @@ func (r *run) fail(err error) {
 		r.reason = err
 		close(r.failed)
 	})
+}
+
+func (r *run) stop() {
+	r.stopOnce.Do(func() { close(r.stopped) })
 }
 
 // err returns why the run has to end, or nil.

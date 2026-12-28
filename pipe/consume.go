@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 )
 
 var (
-	// ErrBadMaxInFlight is returned when [MaxInFlight] is used with a step other than [Consume], or is not positive.
+	// ErrBadMaxInFlight is returned when [MaxInFlight] is used with a step other than [Consume] and [Through], or is not positive.
 	ErrBadMaxInFlight = errors.New("bad max in flight")
 	// ErrBadRedeliver is returned when [Stream.Redeliver] gets items that don't come from [Consume].
 	ErrBadRedeliver = errors.New("bad redeliver")
@@ -78,6 +79,7 @@ type Redelivery struct {
 // returns [glow.ErrNodeGoingAway].
 func Consume[T any](p *Pipeline, source Source[T], opt ...StepOpt) Stream[T] {
 	st := &step{consume: true, inFlight: defaultInFlight}
+	st.queue, _ = source.(Queue)
 	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
 		if source == nil {
 			return glow.ErrNodeFunctionMissing
@@ -125,6 +127,9 @@ func Consume[T any](p *Pipeline, source Source[T], opt ...StepOpt) Stream[T] {
 				return m.emitFrom(call, func() { ok = send(d) }) && ok
 			})
 			m.end(ctx, call, err)
+			if ctx.Err() != nil {
+				run.stop()
+			}
 			if late := run.err(); late != nil {
 				return late
 			}
@@ -259,6 +264,8 @@ func (a *accepted) tell() {
 			r.After = max(0, (*delay)(max(1, a.attempt)))
 		}
 		err = a.giveUp(r)
+	case flags&cutShort != 0:
+		err = a.giveUp(Redelivery{Uncounted: true})
 	case flags&finished != 0:
 		if a.ack != nil {
 			err = a.ack(a.intake.ctx)
@@ -340,7 +347,14 @@ func settleAll(steps []*step) {
 func (p *Pipeline) checkTracking() {
 	plain := make(map[*step]bool)   // steps that get items from Read
 	batched := make(map[*step]bool) // steps that get batches, or items made from them
+	var queues []Queue
 	for _, s := range p.steps {
+		if s.queue != nil {
+			if slices.ContainsFunc(queues, func(q Queue) bool { return sameQueue(q, s.queue) }) {
+				p.errs = append(p.errs, fmt.Errorf("%s: %w", s.key, ErrQueueReused))
+			}
+			queues = append(queues, s.queue)
+		}
 		s.tracked = s.consume
 		plain[s] = !s.consume && len(s.upstream) == 0
 		for _, up := range s.upstream {
