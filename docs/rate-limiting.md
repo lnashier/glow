@@ -9,8 +9,8 @@ but not how many start in a second: 8 replicas make 80 calls per second if each 
 ids.Map(getCustomer, pipe.Replicas(8), pipe.Rate(50, time.Second))
 ```
 
-`Rate(n, per)` starts at most `n` calls in any period of `per`. It works with `Map`, `TryMap`, `Capture` and `TryCapture`;
-using it with any other step makes `Run` return `ErrBadRate`.
+`Rate(n, per)` starts at most `n` calls in any period of `per`. It works with `Map`, `TryMap`, `Capture`, `TryCapture` and
+`Through`, where it limits the calls of the queue. Using it with any other step makes `Run` return `ErrBadOption`.
 
 - **Replicas share the limit.** Adding replicas doesn't raise it.
 - **Retries count.** A retry waits for its delay first, then for its turn.
@@ -48,7 +48,7 @@ orders := ids.Map(getOrders, limit)
 ids.Map(getCustomer, pipe.Replicas(8), pipe.RateLimiter(limiter))
 ```
 
-A limiter has one method:
+A limiter has one method. This interface is new in v0.5.0, and may still change before v1.0:
 
 ```go
 type Limiter interface {

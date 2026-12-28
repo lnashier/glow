@@ -101,10 +101,10 @@ func TestBadPartition(t *testing.T) {
 		build func(*pipe.Pipeline)
 		want  string
 	}{
-		"plain queue":  {through(plain{memqueue.New()}, pipe.PartitionBy(parity)), "save: bad partition: the queue"},
-		"not keyed":    {through(unkeyed{memqueue.New()}, pipe.PartitionBy(parity)), "the queue"},
-		"nil function": {through(memqueue.New(), pipe.PartitionBy[int](nil)), "a function is needed"},
-		"other type":   {through(memqueue.New(), pipe.PartitionBy(strings.ToUpper)), "got a func(string) string, want a func(int) string"},
+		"plain queue":  {through(plain{memqueue.New()}, pipe.PartitionBy(parity)), "save: bad option: PartitionBy needs a queue"},
+		"not keyed":    {through(unkeyed{memqueue.New()}, pipe.PartitionBy(parity)), "needs a queue"},
+		"nil function": {through(memqueue.New(), pipe.PartitionBy[int](nil)), "PartitionBy needs a function"},
+		"other type":   {through(memqueue.New(), pipe.PartitionBy(strings.ToUpper)), "PartitionBy got a func(string) string, want a func(int) string"},
 		"other step": {func(p *pipe.Pipeline) {
 			pipe.Read(p, numbers(1)).Capture(ignore, pipe.PartitionBy(parity))
 		}, "only for Through"},
@@ -113,7 +113,7 @@ func TestBadPartition(t *testing.T) {
 			p := pipe.New()
 			tc.build(p)
 			err := p.Run(context.Background())
-			if !errors.Is(err, pipe.ErrBadPartition) || !strings.Contains(err.Error(), tc.want) {
+			if !errors.Is(err, pipe.ErrBadOption) || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("got %v, want %q", err, tc.want)
 			}
 		})

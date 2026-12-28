@@ -14,10 +14,6 @@ var (
 	// ErrGraceExceeded is returned by [Network.Start] when the network was stopped, and the grace period ran out before all
 	// data was processed. The remaining data was dropped. See [StopGracetime].
 	ErrGraceExceeded = errors.New("grace period exceeded")
-	// ErrNetworkNeedPurging is not returned anymore.
-	//
-	// Deprecated: Removed links can be added back without purging.
-	ErrNetworkNeedPurging = errors.New("network needs purging")
 )
 
 // Errors of nodes.

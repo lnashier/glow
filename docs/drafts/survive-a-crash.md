@@ -107,7 +107,7 @@ the attempt, as in `Retry`, and a nil delay means at once.
 slow branch or acknowledgement would let more and more items pile up.
 
 `Batch(s, 100, 0)` has no time limit, so with 50 items allowed in progress it would wait forever for the other 50. Therefore
-**`Run` returns `ErrBadBatch` if a `Batch` or `BatchBy` after a `Consume` has no time limit**. With one, a limit that is too low only makes
+**`Run` returns `ErrBadOption` if a `Batch` or `BatchBy` after a `Consume` has no time limit**. With one, a limit that is too low only makes
 the batches smaller. Functions that hold items back on their own can still block, which Glow can't see. The guide has to say
 so.
 

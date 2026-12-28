@@ -58,8 +58,8 @@ func (e *DamagedError) Unwrap() error {
 // Option configures a queue.
 type Option func(*Queue)
 
-// MaxBytes limits the size of the files. When there is no room, Publish returns [pipe.ErrQueueFull] at once. By default, only the
-// disk is the limit.
+// MaxBytes limits the size of the files. When there is no room, Publish returns [pipe.ErrQueueFull] at once. By default, or if n is
+// zero, only the disk is the limit. [Open] returns an error if n is negative.
 //
 // Space of acknowledged messages is not free right away, so the queue can be full when the messages left in it take up only
 // half of the limit.
@@ -159,6 +159,9 @@ func open(fs fsys, opt ...Option) (*Queue, error) {
 	}
 	for _, o := range opt {
 		o(q)
+	}
+	if q.maxBytes < 0 {
+		return nil, fmt.Errorf("MaxBytes must not be negative, got %d", q.maxBytes)
 	}
 	if q.segmentSize == 0 {
 		q.segmentSize = defaultSegmentSize

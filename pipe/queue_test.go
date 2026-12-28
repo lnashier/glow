@@ -358,16 +358,16 @@ func TestQueueErrors(t *testing.T) {
 		}, pipe.ErrQueueReused},
 		"no queue": {func(p *pipe.Pipeline) {
 			through(pipe.Read(p, numbers(1)), nil, json).Capture(ignore)
-		}, glow.ErrNodeFunctionMissing},
+		}, pipe.ErrBadOption},
 		"no codec": {func(p *pipe.Pipeline) {
 			through(pipe.Read(p, numbers(1)), memqueue.New(), nil).Capture(ignore)
-		}, glow.ErrNodeFunctionMissing},
+		}, pipe.ErrBadOption},
 		"bad MaxInFlight": {func(p *pipe.Pipeline) {
 			through(pipe.Read(p, numbers(1)), memqueue.New(), json, pipe.MaxInFlight(0)).Capture(ignore)
-		}, pipe.ErrBadMaxInFlight},
+		}, pipe.ErrBadOption},
 		"Batch without a time limit": {func(p *pipe.Pipeline) {
 			pipe.Batch(through(pipe.Read(p, numbers(1)), memqueue.New(), json), 10, 0).Capture(ignore)
-		}, pipe.ErrBadBatch},
+		}, pipe.ErrBadOption},
 		"item can't be encoded": {func(p *pipe.Pipeline) {
 			through(pipe.Read(p, numbers(1)), memqueue.New(), badCodec{}).Capture(ignore)
 		}, errEncode},

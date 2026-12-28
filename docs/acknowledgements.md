@@ -66,7 +66,7 @@ exhausted.Capture(storeRejected)
 
 A message that was delivered more than 10 times goes to the second stream.
 
-- **The source has to count**, by setting `Attempt`. The run ends with `ErrBadMaxDeliveries` otherwise.
+- **The source has to count**, by setting `Attempt`. The run ends with `ErrBadOption` otherwise.
 - **A crash counts for every item in progress**, and for one more that was waiting to be accepted, as nobody can know which one
   has caused it. Don't set the number too low, and store the items that were set aside, so that you can publish the healthy
   ones again.
@@ -151,13 +151,13 @@ func (q *Queue) Receive(ctx context.Context, emit func(pipe.Delivery[Message]) b
 - **Exactly one of the two is called**, once, before `Run` returns. Calls are concurrent, so a source can group them.
 - **Calls have 5 seconds after everything else has ended**, or what you set with `AckTimeout`. Then their context is done, and they
   must return.
-- **`Release` is needed for `Redeliver`.** The run ends with `ErrBadRedeliver` if a source doesn't set it.
+- **`Release` is needed for `Redeliver`.** The run ends with `ErrBadOption` if a source doesn't set it.
 - **If a call fails, the run goes on.** `AckFailed` in `Stats` counts these calls. The source should deliver the item again.
 
 ## Rules for steps
 
 - **A `Batch` needs a time limit.** Otherwise it could wait for items that can't arrive, because too many are in progress.
-  `Run` returns `ErrBadBatch`.
+  `Run` returns `ErrBadOption`.
 - **Wait for the goroutines you start.** If a function emits after it has returned without an error, the item is lost, so the
   run ends with `ErrLateEmit`.
 - **Don't return `glow.ErrNodeGoingAway`.** The items sent to the step would be lost, so the run ends with an error.

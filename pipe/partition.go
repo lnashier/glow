@@ -1,13 +1,6 @@
 package pipe
 
-import (
-	"errors"
-	"fmt"
-)
-
-// ErrBadPartition is returned when [PartitionBy] is used with a step other than [Through], with a function for items of another
-// type, or with a queue that doesn't keep keys together, see [KeyedQueue].
-var ErrBadPartition = errors.New("bad partition")
+import "fmt"
 
 // KeyedQueue is a [Queue] that can keep messages with the same [Message.Key] together. [PartitionBy] needs one.
 //
@@ -29,8 +22,8 @@ type KeyedQueue interface {
 //	saved, unreadable := pipe.Through(orders, queue, codec, pipe.PartitionBy(customerOf))
 //	pipe.BatchBy(saved, customerOf, 100, time.Second).Capture(store)
 //
-// It sets [Message.Key], and the queue does the rest, so the queue must be a [KeyedQueue]. Items with an empty key can go to
-// any process.
+// It sets [Message.Key], and the queue does the rest, so the queue must be a [KeyedQueue]. Otherwise, [Pipeline.Run] returns
+// [ErrBadOption]. Items with an empty key can go to any process.
 //
 // There is no promise about the order: an item that is delivered again comes after later ones. Inside of a process, [Replicas]
 // can work on items with the same key at the same time. And a process that was cut off from the queue for longer than its timeout
@@ -53,17 +46,17 @@ func partitioner[T any](s *step, queue Queue) (func(T) string, error) {
 		return nil, nil
 	}
 	if s.partition == nil {
-		return nil, fmt.Errorf("%w: a function is needed", ErrBadPartition)
+		return nil, fmt.Errorf("%w: PartitionBy needs a function", ErrBadOption)
 	}
 	key, ok := s.partition.(func(T) string)
 	if !ok {
-		return nil, fmt.Errorf("%w: got a %T, want a %T", ErrBadPartition, s.partition, key)
+		return nil, fmt.Errorf("%w: PartitionBy got a %T, want a %T", ErrBadOption, s.partition, key)
 	}
 	if queue == nil {
 		return key, nil // that is reported already
 	}
 	if k, ok := queue.(KeyedQueue); !ok || !k.KeepsKeys() {
-		return nil, fmt.Errorf("%w: the queue doesn't keep messages with the same key together", ErrBadPartition)
+		return nil, fmt.Errorf("%w: PartitionBy needs a queue that keeps messages with the same key together, see KeyedQueue", ErrBadOption)
 	}
 	return key, nil
 }

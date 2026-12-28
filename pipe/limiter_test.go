@@ -185,7 +185,7 @@ func TestRateLimiterErrors(t *testing.T) {
 	} {
 		p := pipe.New()
 		build(pipe.Read(p, numbers(1)))
-		if err := p.Run(context.Background()); !errors.Is(err, pipe.ErrBadRate) {
+		if err := p.Run(context.Background()); !errors.Is(err, pipe.ErrBadOption) {
 			t.Errorf("%s: got %v", name, err)
 		}
 	}

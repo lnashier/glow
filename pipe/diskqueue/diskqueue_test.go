@@ -179,6 +179,17 @@ func (f *countingFile) Sync() error {
 	return f.file.Sync()
 }
 
+func TestBadMaxBytes(t *testing.T) {
+	dir := t.TempDir()
+	if q, err := Open(dir, MaxBytes(-1)); err == nil || !strings.Contains(err.Error(), "MaxBytes") {
+		t.Errorf("got %v, %v", q, err)
+	}
+	// The directory can still be used, without a limit
+	if err := mustOpen(t, dir, MaxBytes(0)).Publish(t.Context(), pipe.Message{Body: []byte("a")}); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestMaxBytes(t *testing.T) {
 	const limit = 100_000
 	dir := t.TempDir()

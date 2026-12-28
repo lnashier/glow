@@ -13,13 +13,6 @@ import (
 )
 
 var (
-	// ErrBadMaxInFlight is returned when [MaxInFlight] is used with a step other than [Consume] and [Through], or is not positive.
-	ErrBadMaxInFlight = errors.New("bad max in flight")
-	// ErrBadRedeliver is returned when [Stream.Redeliver] gets items that don't come from [Consume], or whose [Delivery] has no
-	// Release, and when [Uncounted] is used with another step.
-	ErrBadRedeliver = errors.New("bad redeliver")
-	// ErrBadAckTimeout is returned when [AckTimeout] is used with a step other than [Consume] and [Through], or is not positive.
-	ErrBadAckTimeout = errors.New("bad ack timeout")
 	// ErrLateEmit is returned by [Pipeline.Run] when a function has emitted an item after it returned without an error, and
 	// its input comes from [Consume]. The item is lost, and its delivery may already be acknowledged.
 	ErrLateEmit = errors.New("item emitted after the function has returned")
@@ -84,12 +77,17 @@ type Redelivery struct {
 // ends with [ErrLateEmit] when a function emits after it has returned without an error, and with an error when a function
 // returns [glow.ErrNodeGoingAway].
 func Consume[T any](p *Pipeline, source Source[T], opt ...StepOpt) Stream[T] {
+	s := consume(p, source, opt)
+	if source == nil {
+		p.reject(s.step, fmt.Errorf("%w: a source is needed", ErrBadOption))
+	}
+	return s
+}
+
+func consume[T any](p *Pipeline, source Source[T], opt []StepOpt) Stream[T] {
 	st := &step{consume: true, inFlight: defaultInFlight, ackTimeout: defaultAckTimeout, returned: make(map[string]int)}
 	st.queue, _ = source.(Queue)
 	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
-		if source == nil {
-			return glow.ErrNodeFunctionMissing
-		}
 		var zero T
 		_, messages := any(zero).(Message)
 		_, err := typed.AddSource(p.net, key, func(ctx context.Context, emit Emit[T]) error {
@@ -117,7 +115,7 @@ func Consume[T any](p *Pipeline, source Source[T], opt ...StepOpt) Stream[T] {
 			turn := make(chan struct{}, 1) // one item at a time, because c.out belongs to it
 			send := func(d Delivery[T]) bool {
 				if d.Release == nil && st.needsRelease {
-					run.fail(&glow.NodeError{Node: st.key, Err: fmt.Errorf("%w: the source doesn't set Release", ErrBadRedeliver)})
+					run.fail(&glow.NodeError{Node: st.key, Err: fmt.Errorf("%w: Redeliver needs a source that sets Release", ErrBadOption)})
 					return false
 				}
 				select {
@@ -420,16 +418,16 @@ func (p *Pipeline) checkTracking() {
 			batched[s] = batched[s] || batched[up] || up.batches
 		}
 		if s.redeliver && plain[s] {
-			p.errs = append(p.errs, fmt.Errorf("%s: %w: items of Read can't be delivered again", s.key, ErrBadRedeliver))
+			p.errs = append(p.errs, fmt.Errorf("%s: %w: Redeliver is not for items from Read", s.key, ErrBadOption))
 		}
 		if s.redeliver {
 			needRelease(s)
 		}
 		if s.counts && (plain[s] || batched[s]) {
-			p.errs = append(p.errs, fmt.Errorf("%s: %w: deliveries of items from Read or a batch are not counted", s.key, ErrBadMaxDeliveries))
+			p.errs = append(p.errs, fmt.Errorf("%s: %w: MaxDeliveries is not for items from Read or a batch", s.key, ErrBadOption))
 		}
 		if s.endless && s.tracked {
-			p.errs = append(p.errs, fmt.Errorf("%s: %w: it needs a time limit after Consume, or items could wait forever", s.key, ErrBadBatch))
+			p.errs = append(p.errs, fmt.Errorf("%s: %w: a batch needs a time limit after Consume, or items could wait forever", s.key, ErrBadOption))
 		}
 	}
 }

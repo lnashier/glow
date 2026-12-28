@@ -220,6 +220,8 @@ messages are dropped without an error.
 
 ## Design notes
 
+- **The interfaces for queues are new in v0.5.0, and may still change before v1.0**, if they turn out not to fit some kind of queue.
+  If yours is one of them, please open an issue. The changelog lists every change, and `queuetest` shows if your queue still fits.
 - **Glow has no adapters for particular products.** They would bring their dependencies, and somebody would have to follow the
   releases of each product. The interface is small enough to write one yourself.
 - **The interface has only what every queue can do.** Anything a queue may not support is a request, not a requirement.

@@ -2,15 +2,11 @@ package pipe
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync/atomic"
 
 	"github.com/lnashier/glow"
 )
-
-// ErrBadTake is returned when [Stream.Take] is used with a negative number.
-var ErrBadTake = errors.New("bad take")
 
 // Take adds a step that passes on the first n items, and drops the rest.
 //
@@ -25,7 +21,7 @@ func (s Stream[T]) Take(n int, opt ...StepOpt) Stream[T] {
 	st := &step{}
 	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
 		if n < 0 {
-			return fmt.Errorf("%w: number must not be negative", ErrBadTake)
+			return fmt.Errorf("%w: the number of Take must not be negative", ErrBadOption)
 		}
 		return addNode(s.p, key, m, func(ctx context.Context, in T, emit Emit[T]) error {
 			i := taken.Add(1)

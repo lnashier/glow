@@ -387,7 +387,8 @@ net := glow.New(glow.Middleware(func(node string, next glow.NodeFunc) glow.NodeF
 ## Compatibility
 
 Glow follows semantic versioning. Until v1.0, a minor release can change the API; the [changelog](CHANGELOG.md) lists what
-to look for before upgrading.
+to look for before upgrading. The interfaces for your own [queue](docs/queues.md) or [limiter](docs/rate-limiting.md) are the
+youngest part, and the most likely to change.
 
 ## Security
 

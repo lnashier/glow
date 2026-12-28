@@ -7,6 +7,9 @@
 - **Packages `flow` and `flow/plug` are removed**, earlier than v0.4.0 announced. Use `pipe` or `typed`, see
   [the guide](docs/migrating-from-flow.md).
 - **Package `help` is removed.** Call `net.Draw(name)` instead of `help.Draw(net, name)`.
+- **`pipe.ErrBadReplicas` and `pipe.ErrBadRetry` are replaced by `pipe.ErrBadOption`**, one error for every step that is set up in a
+  way that can't work. The text tells which step it is, and what is wrong.
+- **`ErrNetworkNeedPurging` is removed.** Nothing has returned it since v0.4.0.
 - **`Start` and `Run` return `ErrGraceExceeded` when the grace period runs out** and data was dropped. They used to return
   nil, so nobody could tell. Networks with cycles usually take the whole grace period to stop, so expect this error there.
 - **`Count` and `Collect` have no results when the grace period runs out**, because `Run` returns an error. They used to have

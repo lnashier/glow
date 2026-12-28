@@ -9,13 +9,8 @@ import (
 	"github.com/lnashier/glow"
 )
 
-var (
-	// ErrBadMaxDeliveries is returned when [MaxDeliveries] gets a number that is not positive, or items whose deliveries are
-	// not counted: from [Read], from a [Batch], or from a [Source] that doesn't set the attempt.
-	ErrBadMaxDeliveries = errors.New("bad max deliveries")
-	// ErrMaxDeliveries is the error of items that [MaxDeliveries] sets aside.
-	ErrMaxDeliveries = errors.New("delivered too many times")
-)
+// ErrMaxDeliveries is the error of items that [MaxDeliveries] sets aside.
+var ErrMaxDeliveries = errors.New("delivered too many times")
 
 // origin tells where an item of [Consume] comes from. Its ID is made only when someone asks for it.
 type origin struct {
@@ -66,7 +61,8 @@ func DeliveryOf(ctx context.Context) (id string, attempt int) {
 // process doesn't do so forever. It returns the other items, and the ones set aside, with [ErrMaxDeliveries]. Both streams
 // must be used.
 //
-// Use it right after [Consume], before a step that could crash. The source has to count the deliveries.
+// Use it right after [Consume], before a step that could crash. The source has to count the deliveries,
+// otherwise the run ends with [ErrBadOption]. It is not for items from [Read] or a [Batch].
 //
 // Items given back with [Stream.Redeliver] count too, unless it has the option [Uncounted].
 //
@@ -78,13 +74,13 @@ func MaxDeliveries[T any](s Stream[T], n int, opt ...StepOpt) (Stream[T], Stream
 	st := &step{counts: true}
 	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
 		if n < 1 {
-			return fmt.Errorf("%w: number must be positive", ErrBadMaxDeliveries)
+			return fmt.Errorf("%w: the number of MaxDeliveries must be positive", ErrBadOption)
 		}
 		return addTryNode(s.p, key, m, func(ctx context.Context, in T, emit Emit[outcome[T, T]]) error {
 			_, attempt := DeliveryOf(ctx)
 			switch {
 			case attempt < 1:
-				return fmt.Errorf("%w: the source doesn't count deliveries", ErrBadMaxDeliveries)
+				return fmt.Errorf("%w: MaxDeliveries needs a source that counts deliveries", ErrBadOption)
 			case attempt > n:
 				m.gaveUp()
 				m.emit(0, func() {

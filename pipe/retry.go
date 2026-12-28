@@ -10,9 +10,6 @@ import (
 	"github.com/lnashier/glow"
 )
 
-// ErrBadRetry is returned when [Retry] is used with a step that doesn't support it, or with a negative number.
-var ErrBadRetry = errors.New("bad retry")
-
 // Failed is an item that could not be processed.
 type Failed[T any] struct {
 	Item     T
@@ -23,7 +20,8 @@ type Failed[T any] struct {
 // Retry retries a failed call up to n times, waiting delay(1), delay(2) and so on before each retry.
 // A nil delay retries immediately. See [Exponential] for a growing delay, and [Permanent] for errors not worth retrying.
 //
-// It works with [Stream.Map], [TryMap], [Stream.Capture] and [TryCapture].
+// It works with [Stream.Map], [TryMap], [Stream.Capture] and [TryCapture], and with [Through], where it repeats a failed call of
+// [Queue.Publish].
 //
 // What a failed attempt has emitted is dropped, so items are sent only after the function succeeds. The replica doesn't take
 // another item until this one is done.
@@ -35,7 +33,7 @@ func Retry(n int, delay func(retry int) time.Duration) StepOpt {
 	}
 }
 
-// Exponential returns a delay for [Retry] that starts at first and doubles each time, up to most.
+// Exponential returns a delay for [Retry] and [Stream.Redeliver] that starts at first and doubles each time, up to most.
 // Each delay is randomized between half of that and all of it, so that replicas don't retry at the same time.
 func Exponential(first, most time.Duration) func(retry int) time.Duration {
 	return func(retry int) time.Duration {
@@ -54,7 +52,10 @@ func Exponential(first, most time.Duration) func(retry int) time.Duration {
 	}
 }
 
-// Permanent marks an error that [Retry] should not retry.
+// Permanent marks an error that trying again can't help. Return it from
+//   - the function of a step, and [Retry] doesn't call it again for that item,
+//   - [Queue.Publish], when a message can never be stored,
+//   - [Limiter.Wait], to end the run instead of asking again.
 func Permanent(err error) error {
 	if err == nil {
 		return nil

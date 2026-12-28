@@ -190,10 +190,10 @@ func TestPartErrors(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := pipe.New()
 			tc.build(p)
-			if err := p.RunParts(context.Background(), tc.names...); !errors.Is(err, pipe.ErrBadPart) {
+			if err := p.RunParts(context.Background(), tc.names...); !errors.Is(err, pipe.ErrBadOption) {
 				t.Errorf("RunParts: got %v", err)
 			}
-			if err := p.Run(context.Background()); errors.Is(err, pipe.ErrBadPart) != tc.run {
+			if err := p.Run(context.Background()); errors.Is(err, pipe.ErrBadOption) != tc.run {
 				t.Errorf("Run: got %v", err)
 			}
 		})

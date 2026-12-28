@@ -457,23 +457,23 @@ func TestConsumeErrors(t *testing.T) {
 	}{
 		"Batch without a time limit": {func(p *pipe.Pipeline) {
 			pipe.Batch(pipe.Consume(p, &mail{}).Map(same), 10, 0).Capture(ignore)
-		}, pipe.ErrBadBatch},
+		}, pipe.ErrBadOption},
 		"BatchBy without a time limit": {func(p *pipe.Pipeline) {
 			key := func(n int) int { return n }
 			pipe.BatchBy(pipe.Consume(p, &mail{}), key, 10, 0).Capture(ignore)
-		}, pipe.ErrBadBatch},
+		}, pipe.ErrBadOption},
 		"Redeliver after Read": {func(p *pipe.Pipeline) {
 			pipe.Merge(pipe.Consume(p, &mail{}), pipe.Read(p, numbers(1))).Redeliver(nil)
-		}, pipe.ErrBadRedeliver},
+		}, pipe.ErrBadOption},
 		"Uncounted of another step": {func(p *pipe.Pipeline) {
 			pipe.Consume(p, &mail{}).Capture(ignore, pipe.Uncounted())
-		}, pipe.ErrBadRedeliver},
+		}, pipe.ErrBadOption},
 		"AckTimeout is zero": {func(p *pipe.Pipeline) {
 			pipe.Consume(p, &mail{}, pipe.AckTimeout(0)).Capture(ignore)
-		}, pipe.ErrBadAckTimeout},
+		}, pipe.ErrBadOption},
 		"AckTimeout of another step": {func(p *pipe.Pipeline) {
 			pipe.Read(p, numbers(1), pipe.AckTimeout(time.Second)).Capture(ignore)
-		}, pipe.ErrBadAckTimeout},
+		}, pipe.ErrBadOption},
 		"Redeliver without Release": {func(p *pipe.Pipeline) {
 			source := sourceFunc[int](func(ctx context.Context, emit func(pipe.Delivery[int]) bool) error {
 				emit(pipe.Delivery[int]{})
@@ -484,16 +484,16 @@ func TestConsumeErrors(t *testing.T) {
 			ok.Capture(ignore)
 			failed.Redeliver(nil)
 			pipe.Consume(p, &mail{}).Capture(ignore)
-		}, pipe.ErrBadRedeliver},
+		}, pipe.ErrBadOption},
 		"MaxInFlight is zero": {func(p *pipe.Pipeline) {
 			pipe.Consume(p, &mail{}, pipe.MaxInFlight(0)).Capture(ignore)
-		}, pipe.ErrBadMaxInFlight},
+		}, pipe.ErrBadOption},
 		"MaxInFlight of another step": {func(p *pipe.Pipeline) {
 			pipe.Read(p, numbers(1), pipe.MaxInFlight(1)).Capture(ignore)
-		}, pipe.ErrBadMaxInFlight},
+		}, pipe.ErrBadOption},
 		"no source": {func(p *pipe.Pipeline) {
 			pipe.Consume[int](p, nil).Capture(ignore)
-		}, glow.ErrNodeFunctionMissing},
+		}, pipe.ErrBadOption},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := pipe.New()

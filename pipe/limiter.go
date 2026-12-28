@@ -8,7 +8,8 @@ import (
 
 // Limiter decides when a call may start. Bring your own to share a limit between processes, and use it with [RateLimiter].
 //
-// Package [github.com/lnashier/glow/pipe/limitertest] has tests for limiters.
+// Package [github.com/lnashier/glow/pipe/limitertest] has tests for limiters. The interface may still
+// change before v1.0.
 type Limiter interface {
 	// Wait returns nil when the call may start. It counts the call. It returns an error if ctx is done first, or if it can't
 	// find out, for example because a server is down. It must be safe for concurrent use.

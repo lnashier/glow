@@ -184,9 +184,9 @@ func TestBatchErrors(t *testing.T) {
 		opt  []pipe.StepOpt
 		want error
 	}{
-		{size: 0, want: pipe.ErrBadBatch},
-		{size: 1, wait: -1, want: pipe.ErrBadBatch},
-		{size: 1, opt: []pipe.StepOpt{pipe.Retry(1, nil)}, want: pipe.ErrBadRetry},
+		{size: 0, want: pipe.ErrBadOption},
+		{size: 1, wait: -1, want: pipe.ErrBadOption},
+		{size: 1, opt: []pipe.StepOpt{pipe.Retry(1, nil)}, want: pipe.ErrBadOption},
 	} {
 		p := pipe.New()
 		pipe.Batch(pipe.Read(p, numbers(1)), tt.size, tt.wait, tt.opt...).Count()
@@ -315,12 +315,12 @@ func TestBatchByErrors(t *testing.T) {
 		build func(pipe.Stream[int])
 		want  error
 	}{
-		"size":     {func(s pipe.Stream[int]) { pipe.BatchBy(s, isEven, 0, 0).Count() }, pipe.ErrBadBatch},
-		"wait":     {func(s pipe.Stream[int]) { pipe.BatchBy(s, isEven, 1, -1).Count() }, pipe.ErrBadBatch},
-		"max open": {func(s pipe.Stream[int]) { pipe.BatchBy(s, isEven, 1, 0, pipe.MaxOpen(0)).Count() }, pipe.ErrBadBatch},
+		"size":     {func(s pipe.Stream[int]) { pipe.BatchBy(s, isEven, 0, 0).Count() }, pipe.ErrBadOption},
+		"wait":     {func(s pipe.Stream[int]) { pipe.BatchBy(s, isEven, 1, -1).Count() }, pipe.ErrBadOption},
+		"max open": {func(s pipe.Stream[int]) { pipe.BatchBy(s, isEven, 1, 0, pipe.MaxOpen(0)).Count() }, pipe.ErrBadOption},
 		"no key":   {func(s pipe.Stream[int]) { pipe.BatchBy[int, int](s, nil, 1, 0).Count() }, glow.ErrNodeFunctionMissing},
-		"batch":    {func(s pipe.Stream[int]) { pipe.Batch(s, 1, 0, pipe.MaxOpen(1)).Count() }, pipe.ErrBadBatch},
-		"map":      {func(s pipe.Stream[int]) { s.Map(toText, pipe.MaxOpen(1)).Count() }, pipe.ErrBadBatch},
+		"batch":    {func(s pipe.Stream[int]) { pipe.Batch(s, 1, 0, pipe.MaxOpen(1)).Count() }, pipe.ErrBadOption},
+		"map":      {func(s pipe.Stream[int]) { s.Map(toText, pipe.MaxOpen(1)).Count() }, pipe.ErrBadOption},
 	} {
 		p := pipe.New()
 		tt.build(pipe.Read(p, numbers(1)))

@@ -228,8 +228,8 @@ func TestRateErrors(t *testing.T) {
 	} {
 		p := pipe.New()
 		build(p)
-		if err := run(t, p); !errors.Is(err, pipe.ErrBadRate) {
-			t.Errorf("%s: %v, want %v", name, err, pipe.ErrBadRate)
+		if err := run(t, p); !errors.Is(err, pipe.ErrBadOption) {
+			t.Errorf("%s: %v, want %v", name, err, pipe.ErrBadOption)
 		}
 	}
 }

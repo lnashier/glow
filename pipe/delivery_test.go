@@ -198,7 +198,7 @@ func TestMaxDeliveriesErrors(t *testing.T) {
 			fresh, exhausted := pipe.MaxDeliveries(tc.stream(p), tc.n)
 			fresh.Capture(ignore)
 			exhausted.Capture(ignore)
-			if err := p.Run(context.Background()); !errors.Is(err, pipe.ErrBadMaxDeliveries) {
+			if err := p.Run(context.Background()); !errors.Is(err, pipe.ErrBadOption) {
 				t.Errorf("got %v", err)
 			}
 		})

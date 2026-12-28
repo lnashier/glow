@@ -262,9 +262,9 @@ func TestTakeAndBufferErrors(t *testing.T) {
 		build func(*pipe.Pipeline)
 		want  error
 	}{
-		"negative take":   {func(p *pipe.Pipeline) { pipe.Read(p, endless).Take(-1).Count() }, pipe.ErrBadTake},
-		"negative buffer": {func(p *pipe.Pipeline) { pipe.Read(p, endless).Count(pipe.Buffer(-1)) }, pipe.ErrBadBuffer},
-		"buffer of read":  {func(p *pipe.Pipeline) { pipe.Read(p, endless, pipe.Buffer(1)).Count() }, pipe.ErrBadBuffer},
+		"negative take":   {func(p *pipe.Pipeline) { pipe.Read(p, endless).Take(-1).Count() }, pipe.ErrBadOption},
+		"negative buffer": {func(p *pipe.Pipeline) { pipe.Read(p, endless).Count(pipe.Buffer(-1)) }, pipe.ErrBadOption},
+		"buffer of read":  {func(p *pipe.Pipeline) { pipe.Read(p, endless, pipe.Buffer(1)).Count() }, pipe.ErrBadOption},
 		"empty name":      {func(p *pipe.Pipeline) { pipe.MergeAs("", pipe.Read(p, endless)).Count() }, glow.ErrBadNodeKey},
 	} {
 		p := pipe.New()

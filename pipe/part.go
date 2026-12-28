@@ -2,14 +2,9 @@ package pipe
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 )
-
-// ErrBadPart is returned when [Part] is used with a step that doesn't start a part, when a part has more than one name, and when
-// [Pipeline.RunParts] is told to run a part that doesn't exist.
-var ErrBadPart = errors.New("bad part")
 
 // Part names the part of the pipeline that starts with the step, for [Pipeline.RunParts].
 //
@@ -25,7 +20,8 @@ func Part(name string) StepOpt {
 }
 
 // RunParts is like [Pipeline.Run], but runs only the parts with these names, see [Part]. The others run in other processes that
-// build the same pipeline. All parts must have a name, so that none is forgotten.
+// build the same pipeline. All parts must have a name, so that none is forgotten. RunParts returns [ErrBadOption]
+// if one has none, or if there is no part with one of the names.
 //
 // The queues between parts that run in different processes must be shared by them. Glow can't check that.
 //
@@ -42,14 +38,14 @@ func (p *Pipeline) RunParts(ctx context.Context, names ...string) error {
 		return err
 	}
 	if len(names) == 0 {
-		return fmt.Errorf("%w: no name", ErrBadPart)
+		return fmt.Errorf("%w: RunParts needs the name of a part", ErrBadOption)
 	}
 	known := make(map[string]bool)
 	var steps []*step
 	for _, s := range all {
 		name := p.parts[s]
 		if name == "" {
-			return fmt.Errorf("%s: %w: its part has no name", s.key, ErrBadPart)
+			return fmt.Errorf("%s: %w: its part has no name, see Part", s.key, ErrBadOption)
 		}
 		known[name] = true
 		if slices.Contains(names, name) {
@@ -58,7 +54,7 @@ func (p *Pipeline) RunParts(ctx context.Context, names ...string) error {
 	}
 	for _, name := range names {
 		if !known[name] {
-			return fmt.Errorf("%w: there is no part %q", ErrBadPart, name)
+			return fmt.Errorf("%w: there is no part %q", ErrBadOption, name)
 		}
 	}
 	return p.run(ctx, all, steps)
@@ -87,7 +83,7 @@ func (p *Pipeline) findParts() {
 		}
 		root := find(s)
 		if name, ok := names[root]; ok && name != s.partName {
-			p.errs = append(p.errs, fmt.Errorf("%s: %w: it is called %q and %q", s.key, ErrBadPart, name, s.partName))
+			p.errs = append(p.errs, fmt.Errorf("%s: %w: its part is called %q and %q", s.key, ErrBadOption, name, s.partName))
 		}
 		names[root] = s.partName
 	}

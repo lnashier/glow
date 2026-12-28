@@ -24,12 +24,17 @@ var (
 // Queue keeps messages until they are acknowledged. Read them with [Consume] and [Decode], or put a queue in the middle of a
 // pipeline with [Through].
 //
-// Package [github.com/lnashier/glow/pipe/memqueue] has a queue for tests, and package
-// [github.com/lnashier/glow/pipe/queuetest] tests for queues.
+// Package [github.com/lnashier/glow/pipe/diskqueue] has a queue on the local disk, and package
+// [github.com/lnashier/glow/pipe/memqueue] one in memory, for tests. To write your own, see docs/queues.md, and use package
+// [github.com/lnashier/glow/pipe/queuetest] to test it. The interface may still change before v1.0.
 type Queue interface {
 	// Publish returns nil when all the messages are safe. If it returns an error, some of them may be stored anyway. Publish
-	// them again with the same IDs then. If a message can never be stored, for example because it is too large, mark the error
-	// with [Permanent]. Then the attempt counts for that message, see [MaxDeliveries]. It must be safe for concurrent use, and must not keep the body or the headers.
+	// them again with the same IDs then.
+	//
+	// If there is no room now, but may be later, return [ErrQueueFull]. If a message can never be stored, for example because
+	// it is too large, mark the error with [Permanent]. Then the attempt counts for that message, see [MaxDeliveries].
+	//
+	// It must be safe for concurrent use, and must not keep the body or the headers.
 	Publish(ctx context.Context, messages ...Message) error
 
 	Source[Message]
@@ -75,8 +80,14 @@ func (jsonCodec[T]) Decode(body []byte) (item T, err error) {
 //
 // Decode is a function because Go doesn't allow a method of Stream[Message] only.
 func Decode[T any](s Stream[Message], codec Codec[T], opt ...StepOpt) (Stream[T], Stream[Failed[Message]]) {
-	return decode(s, codec, opt)
+	ok, failed := decode(s, codec, opt)
+	if codec == nil {
+		s.p.reject(ok.step.upstream[0], errNoCodec)
+	}
+	return ok, failed
 }
+
+var errNoCodec = fmt.Errorf("%w: a codec is needed", ErrBadOption)
 
 func decode[T any](s Stream[Message], codec Codec[T], opt []StepOpt) (Stream[T], Stream[Failed[Message]]) {
 	var f func(context.Context, Message, Emit[T]) error
@@ -110,24 +121,24 @@ func decode[T any](s Stream[Message], codec Codec[T], opt []StepOpt) (Stream[T],
 //
 // It returns the items, and the messages that can't be decoded. Both streams must be used. An item that comes from [Consume] is
 // acknowledged once it is in the queue. It keeps its ID, so copies made by a crash at the wrong moment have the same one. Items
-// without an ID get a random one, and so do their copies. That includes items made from a [Batch], so recognize them by their data. The headers of the message that an item comes from are passed on, see [Headers].
+// without an ID get a random one, and so do their copies. That includes items made from a [Batch], so recognize them by their data.
+// The headers of the message that an item comes from are passed on, see [Headers].
 //
 // The run doesn't end by itself, because more messages could come. When it is stopped, messages that are not processed yet stay
 // in the queue for the next run. [Stream.Collect] and [Stream.Count] cover only the current run.
 //
-// Each Through needs a queue of its own. Use [PartitionBy] to keep items that belong together in one process. If the queue is full, Through waits. When the run is stopped meanwhile, items that come
-// from [Consume] go back to their source. Other errors of [Queue.Publish] end the run, unless
-// [Retry] is used.
+// Each Through needs a queue of its own. Use [PartitionBy] to keep items that belong together in one process.
+//
+// If the queue is full, Through waits. When the run is stopped meanwhile, items that come from [Consume] go back to their
+// source. Other errors of [Queue.Publish] end the run, unless [Retry] is used.
 //
 // Through adds three steps. Options are for the first one, which publishes the items, with these exceptions: [MaxInFlight],
-// [AckTimeout] and [Part] are for the one that receives messages, and [Replicas] is for the ones that publish and decode. The [Key] of the others is the key of the first one with -receive and -decode at the end.
+// [AckTimeout] and [Part] are for the one that receives messages, and [Replicas] is for the ones that publish and
+// decode. The [Key] of the others is the key of the first one with -receive and -decode at the end.
 func Through[T any](s Stream[T], queue Queue, codec Codec[T], opt ...StepOpt) (Stream[T], Stream[Failed[Message]]) {
 	st := &step{callable: true, terminal: true, publishes: true, inFlight: defaultInFlight}
 	var partition func(T) string
 	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
-		if queue == nil || codec == nil {
-			return glow.ErrNodeFunctionMissing
-		}
 		opt = append(opt, glow.Key(key), glow.StreamFunc(func(ctx context.Context, in <-chan any, _ func(any)) error {
 			p := &publisher[T]{step: st, meter: m, queue: queue, codec: codec, partition: partition}
 			return p.run(ctx, in)
@@ -136,6 +147,12 @@ func Through[T any](s Stream[T], queue Queue, codec Codec[T], opt ...StepOpt) (S
 		return err
 	}
 	s.p.append("through", st, opt, s.step)
+	if queue == nil {
+		s.p.reject(st, fmt.Errorf("%w: a queue is needed", ErrBadOption))
+	}
+	if codec == nil {
+		s.p.reject(st, errNoCodec)
+	}
 	var err error
 	if partition, err = partitioner[T](st, queue); err != nil {
 		s.p.reject(st, err)
@@ -148,7 +165,7 @@ func Through[T any](s Stream[T], queue Queue, codec Codec[T], opt ...StepOpt) (S
 	if st.partSet {
 		receive = append(receive, Part(st.partName))
 	}
-	received := Consume[Message](s.p, queue, receive...)
+	received := consume[Message](s.p, queue, receive)
 	return decode(received, codec, []StepOpt{Key(st.key + "-decode"), Replicas(max(1, st.replicas))})
 }
 
@@ -245,7 +262,7 @@ func (p *publisher[T]) pack(ctx context.Context, data any) (letter, error) {
 	if p.step.headers != nil {
 		for name, value := range p.step.headers(ctx) {
 			if strings.HasPrefix(name, reservedHeader) {
-				return l, fmt.Errorf("%w: %s is reserved", ErrBadHeaders, name)
+				return l, fmt.Errorf("%w: the name %s of Headers is reserved", ErrBadOption, name)
 			}
 			m.Headers[name] = value
 		}

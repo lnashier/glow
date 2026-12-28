@@ -20,7 +20,20 @@
 //
 // An error returned by a step ends the run. Use [Retry] to try again, and [TryMap] or [TryCapture] to set failed items aside.
 //
-// Use [Consume] instead of [Read] to lose nothing in a crash, if the source can deliver an item again.
+// A panic in a function is not recovered, and crashes the program.
+//
+// # Queues
+//
+// Use [Consume] instead of [Read] to lose nothing in a crash. It works with any [Source] that can deliver an item again, such as a
+// [Queue]. [Through] puts a queue in the middle of a pipeline, so that a crash doesn't repeat an expensive step.
+//
+// Package [github.com/lnashier/glow/pipe/diskqueue] keeps a queue on the local disk, and
+// [github.com/lnashier/glow/pipe/memqueue] in memory, for tests. Bring your own for everything else.
+//
+// Several processes can share a queue and the work. [Pipeline.RunParts] runs only a part of a pipeline, [PartitionBy] keeps items
+// that belong together in one process, and [RateLimiter] shares a limit.
+//
+// # Options
 //
 // Options of package glow configure the pipeline, for example [glow.StopOnDone] and [glow.StopGracetime] for a graceful stop.
 package pipe
@@ -41,10 +54,12 @@ import (
 var (
 	// ErrUnusedStream is returned when a stream goes nowhere, as its data would be lost.
 	ErrUnusedStream = errors.New("stream is not used")
-	// ErrBadReplicas is returned when a step has less than one replica.
-	ErrBadReplicas = errors.New("replicas must be positive")
-	// ErrBadBuffer is returned when [Buffer] is used with [Read], which has no input, or with a negative number.
-	ErrBadBuffer = errors.New("bad buffer")
+	// ErrBadOption is returned when a step can't work the way it is set up: an option has a wrong value or belongs to another
+	// step, or something that the step needs is missing. The text tells which step it is, and what is wrong.
+	//
+	// It is a mistake in the program. Nearly always, Run returns it before any data is read. Only what a [Source] delivers can't
+	// be checked that early.
+	ErrBadOption = errors.New("bad option")
 	// ErrOtherPipeline is returned when [Merge] gets streams of different pipelines.
 	ErrOtherPipeline = errors.New("stream belongs to another pipeline")
 	// ErrAlreadyBuilt is returned when a step is added after the pipeline was run or drawn.
@@ -287,49 +302,49 @@ func (p *Pipeline) append(kind string, s *step, opt []StepOpt, upstream ...*step
 		o(s)
 	}
 	if s.replicas < 1 {
-		p.errs = append(p.errs, fmt.Errorf("%s: %w", s.key, ErrBadReplicas))
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: the number of Replicas must be positive", s.key, ErrBadOption))
 	}
 	if s.bufferSet && (s.buffer < 0 || len(upstream) == 0) {
-		p.errs = append(p.errs, fmt.Errorf("%s: %w: number must not be negative, and Read has no input", s.key, ErrBadBuffer))
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: the number of Buffer must not be negative, and it is only for steps with input", s.key, ErrBadOption))
 	}
 	if s.headersSet && (!s.publishes || s.headers == nil) {
-		p.errs = append(p.errs, fmt.Errorf("%s: %w: a function is needed, and only for Through", s.key, ErrBadHeaders))
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: Headers needs a function, and is only for Through", s.key, ErrBadOption))
 	}
 	if s.partitioned && !s.publishes {
-		p.errs = append(p.errs, fmt.Errorf("%s: %w: it is only for Through", s.key, ErrBadPartition))
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: PartitionBy is only for Through", s.key, ErrBadOption))
 	}
 	if s.partSet && (s.partName == "" || len(upstream) > 0 && !s.publishes) {
-		p.errs = append(p.errs, fmt.Errorf("%s: %w: a name is needed, and only for Read, Consume and Through", s.key, ErrBadPart))
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: Part needs a name, and is only for Read, Consume and Through", s.key, ErrBadOption))
 	}
 	if s.ackTimeoutSet && (!s.consume && !s.publishes || s.ackTimeout <= 0) {
-		p.errs = append(p.errs, fmt.Errorf("%s: %w: it must be positive, and is only for Consume and Through", s.key, ErrBadAckTimeout))
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: AckTimeout must be positive, and is only for Consume and Through", s.key, ErrBadOption))
 	}
 	if s.uncounted && !s.redeliver {
-		p.errs = append(p.errs, fmt.Errorf("%s: %w: Uncounted is only for Redeliver", s.key, ErrBadRedeliver))
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: Uncounted is only for Redeliver", s.key, ErrBadOption))
 	}
 	if s.inFlightSet && (!s.consume && !s.publishes || s.inFlight < 1) {
-		p.errs = append(p.errs, fmt.Errorf("%s: %w: number must be positive, and is only for Consume and Through", s.key, ErrBadMaxInFlight))
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: MaxInFlight must be positive, and is only for Consume and Through", s.key, ErrBadOption))
 	}
 	if s.retry && !s.callable {
-		p.errs = append(p.errs, fmt.Errorf("%s: %w: not supported by the step", s.key, ErrBadRetry))
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: Retry is not for this kind of step", s.key, ErrBadOption))
 	}
 	if s.retries < 0 {
-		p.errs = append(p.errs, fmt.Errorf("%s: %w: negative number", s.key, ErrBadRetry))
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: the number of Retry must not be negative", s.key, ErrBadOption))
 	}
 	if s.maxOpenSet && (!s.keyed || s.maxOpen < 1) {
-		p.errs = append(p.errs, fmt.Errorf("%s: %w: MaxOpen must be positive, and is only for BatchBy", s.key, ErrBadBatch))
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: MaxOpen must be positive, and is only for BatchBy", s.key, ErrBadOption))
 	}
 	for _, l := range s.limiters {
 		if !s.callable || l == nil {
-			p.errs = append(p.errs, fmt.Errorf("%s: %w: a limiter is needed, and a step that calls a function", s.key, ErrBadRate))
+			p.errs = append(p.errs, fmt.Errorf("%s: %w: RateLimiter needs a limiter, and is not for every kind of step", s.key, ErrBadOption))
 		}
 	}
 	for _, l := range s.limits {
 		if !s.callable {
-			p.errs = append(p.errs, fmt.Errorf("%s: %w: not supported by the step", s.key, ErrBadRate))
+			p.errs = append(p.errs, fmt.Errorf("%s: %w: Rate is not for this kind of step", s.key, ErrBadOption))
 		}
 		if l.n < 1 || l.per <= 0 {
-			p.errs = append(p.errs, fmt.Errorf("%s: %w: number and period must be positive", s.key, ErrBadRate))
+			p.errs = append(p.errs, fmt.Errorf("%s: %w: the number and the period of Rate must be positive", s.key, ErrBadOption))
 		}
 	}
 	return p.connect(s, upstream)

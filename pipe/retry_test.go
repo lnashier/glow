@@ -242,8 +242,8 @@ func TestRetryErrors(t *testing.T) {
 	} {
 		p := pipe.New()
 		build(p)
-		if err := run(t, p); !errors.Is(err, pipe.ErrBadRetry) {
-			t.Errorf("%s: %v, want %v", name, err, pipe.ErrBadRetry)
+		if err := run(t, p); !errors.Is(err, pipe.ErrBadOption) {
+			t.Errorf("%s: %v, want %v", name, err, pipe.ErrBadOption)
 		}
 	}
 }

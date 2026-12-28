@@ -36,7 +36,8 @@ type entry struct {
 type Option func(*Queue)
 
 // MaxMessages limits how many messages the queue keeps, including the ones in progress. Publish returns [pipe.ErrQueueFull]
-// when there is no room for all of its messages, and stores none of them. By default, there is no limit.
+// when there is no room for all of its messages, and stores none of them. By default, or if n is
+// not positive, there is no limit.
 func MaxMessages(n int) Option {
 	return func(q *Queue) {
 		q.max = n

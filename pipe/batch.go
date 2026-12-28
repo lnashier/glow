@@ -3,15 +3,11 @@ package pipe
 import (
 	"container/list"
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/lnashier/glow"
 )
-
-// ErrBadBatch is returned when [Batch], [BatchBy] or [MaxOpen] is used with a wrong value.
-var ErrBadBatch = errors.New("bad batch")
 
 // defaultMaxOpen is how many batches BatchBy keeps open unless MaxOpen is set.
 const defaultMaxOpen = 1000
@@ -71,9 +67,9 @@ func addBatches[T any, K comparable](p *Pipeline, s *step, size int, wait time.D
 		case key == nil:
 			return glow.ErrNodeFunctionMissing
 		case size < 1:
-			return fmt.Errorf("%w: size must be positive", ErrBadBatch)
+			return fmt.Errorf("%w: the size of a batch must be positive", ErrBadOption)
 		case wait < 0:
-			return fmt.Errorf("%w: wait must not be negative", ErrBadBatch)
+			return fmt.Errorf("%w: the wait of a batch must not be negative", ErrBadOption)
 		}
 		opt = append(opt, glow.Key(nodeKey), glow.StreamFunc(func(ctx context.Context, in <-chan any, emit func(any)) error {
 			if s.tracked && trackedOf(ctx) == nil {

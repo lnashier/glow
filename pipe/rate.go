@@ -3,15 +3,11 @@ package pipe
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 )
-
-// ErrBadRate is returned when [Rate] or [RateLimiter] is used with a step that doesn't support it, or with a wrong value.
-var ErrBadRate = errors.New("bad rate")
 
 // Rate limits the step to n calls in any period of length per. Further calls wait for their turn.
 //
@@ -19,7 +15,8 @@ var ErrBadRate = errors.New("bad rate")
 // shorter period. Pass the same option to several steps to share one limit. A step can have more than one limit.
 // To share a limit between processes, see [RateLimiter].
 //
-// It works with [Stream.Map], [TryMap], [Stream.Capture] and [TryCapture].
+// It works with [Stream.Map], [TryMap], [Stream.Capture] and [TryCapture], and with [Through], where it limits the calls of
+// [Queue.Publish].
 func Rate(n int, per time.Duration) StepOpt {
 	l := &limiter{id: limiters.Add(1), n: n, per: per}
 	return func(s *step) {

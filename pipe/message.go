@@ -8,15 +8,8 @@ import (
 	"strings"
 )
 
-var (
-	// ErrBadHeaders is returned when [Headers] is used with a step other than [Through], or sets a name that starts with
-	// glow-, as these are reserved.
-	ErrBadHeaders = errors.New("bad headers")
-	// ErrVersion is the error of messages that [Decode] and [Through] can't decode because their version is not in [Versions].
-	ErrVersion = errors.New("unknown version")
-	// ErrBadVersions is returned when [Versions] has an empty one.
-	ErrBadVersions = errors.New("bad versions")
-)
+// ErrVersion is the error of messages that [Decode] and [Through] can't decode because their version is not in [Versions].
+var ErrVersion = errors.New("unknown version")
 
 const (
 	reservedHeader = "glow-"
@@ -46,6 +39,7 @@ func HeadersOf(ctx context.Context) map[string]string {
 // f is called for each item, with a context for [DeliveryOf] and [HeadersOf].
 //
 // Through also passes on the headers of the message that an item comes from. If f returns the same name, that one counts.
+// Names that start with glow- are reserved, and end the run with [ErrBadOption].
 func Headers(f func(ctx context.Context) map[string]string) StepOpt {
 	return func(s *step) {
 		s.headersSet = true
@@ -121,7 +115,7 @@ func (c versionedCodec[T]) check(m Message) error {
 // checkVersions returns an error if the codec has versions that can't be used.
 func checkVersions(codec any) error {
 	if v, ok := codec.(versions); ok && !v.valid() {
-		return fmt.Errorf("%w: a version must not be empty", ErrBadVersions)
+		return fmt.Errorf("%w: a name in Versions must not be empty", ErrBadOption)
 	}
 	return nil
 }

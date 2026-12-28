@@ -210,7 +210,7 @@ func TestBuildErrors(t *testing.T) {
 	}{
 		{"empty", func(*pipe.Pipeline) {}, glow.ErrEmptyNetwork, ""},
 		{"unused", func(p *pipe.Pipeline) { pipe.Read(p, numbers(1)).Filter(isEven) }, pipe.ErrUnusedStream, "step2-filter"},
-		{"replicas", func(p *pipe.Pipeline) { pipe.Read(p, numbers(1)).Count(pipe.Replicas(0)) }, pipe.ErrBadReplicas, "step2-count"},
+		{"replicas", func(p *pipe.Pipeline) { pipe.Read(p, numbers(1)).Count(pipe.Replicas(0)) }, pipe.ErrBadOption, "step2-count"},
 		{"same key", func(p *pipe.Pipeline) { pipe.Read(p, numbers(1), pipe.Key("x")).Count(pipe.Key("x")) }, glow.ErrNodeAlreadyExists, "x: "},
 		{"other pipeline", func(p *pipe.Pipeline) {
 			pipe.Merge(pipe.Read(p, numbers(1)), pipe.Read(pipe.New(), numbers(1))).Count()

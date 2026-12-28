@@ -20,12 +20,13 @@ The [enrich example](../examples/enrich/README.md) covers all of these.
 orders.Map(enrich, pipe.Retry(5, pipe.Exponential(100*time.Millisecond, 10*time.Second)))
 ```
 
-`Retry(n, delay)` retries a failed call up to `n` times. It works with `Map`, `TryMap`, `Capture` and `TryCapture`; using it
-with any other step makes `Run` return `ErrBadRetry`.
+`Retry(n, delay)` retries a failed call up to `n` times. It works with `Map`, `TryMap`, `Capture`, `TryCapture` and
+`Through`, where it repeats a failed call of the queue. Using it with any other step makes `Run` return `ErrBadOption`.
 
 - `delay` is any `func(retry int) time.Duration`. `Exponential(first, most)` doubles the delay each time, up to `most`, and
   randomizes it so that replicas don't retry all at once.
-- Wrap an error with `pipe.Permanent` when retrying can't help, for example after a 404 response.
+- Wrap an error with `pipe.Permanent` when retrying can't help, for example after a 404 response. The item counts as failed right
+  away. A [queue](queues.md) or a [limiter](rate-limiting.md#share-a-limit-between-processes) of your own can return it too.
 - What a failed attempt has emitted is dropped. Items are sent only after the function succeeds, so the next step never sees
   them twice.
 - A replica stays with its item until the item is done. This slows down the steps before it, which is what an overloaded API

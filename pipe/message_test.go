@@ -283,14 +283,14 @@ func TestMessageErrors(t *testing.T) {
 		build func(p *pipe.Pipeline)
 		want  error
 	}{
-		"reserved name": {through(pipe.JSON[int](), headers(map[string]string{"glow-version": "1"})), pipe.ErrBadHeaders},
-		"no function":   {through(pipe.JSON[int](), pipe.Headers(nil)), pipe.ErrBadHeaders},
+		"reserved name": {through(pipe.JSON[int](), headers(map[string]string{"glow-version": "1"})), pipe.ErrBadOption},
+		"no function":   {through(pipe.JSON[int](), pipe.Headers(nil)), pipe.ErrBadOption},
 		"other step": {func(p *pipe.Pipeline) {
 			pipe.Read(p, numbers(1)).Map(same, headers(nil)).Capture(ignore)
-		}, pipe.ErrBadHeaders},
-		"empty version":         {through(pipe.Versions(pipe.JSON[int](), "")), pipe.ErrBadVersions},
-		"empty version to read": {through(pipe.Versions(pipe.JSON[int](), "1", "")), pipe.ErrBadVersions},
-		"no codec":              {through(pipe.Versions[int](nil, "1")), glow.ErrNodeFunctionMissing},
+		}, pipe.ErrBadOption},
+		"empty version":         {through(pipe.Versions(pipe.JSON[int](), "")), pipe.ErrBadOption},
+		"empty version to read": {through(pipe.Versions(pipe.JSON[int](), "1", "")), pipe.ErrBadOption},
+		"no codec":              {through(pipe.Versions[int](nil, "1")), pipe.ErrBadOption},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := pipe.New()
