@@ -119,7 +119,7 @@ func decode[T any](s Stream[Message], codec Codec[T], opt []StepOpt) (Stream[T],
 // [Retry] is used.
 //
 // Through adds three steps. Options are for the first one, which publishes the items, except [MaxInFlight], which limits the
-// messages received. The [Key] of the others is the key of the first one with -receive and -decode at the end.
+// messages received, and [Part], which names the part that starts with them. The [Key] of the others is the key of the first one with -receive and -decode at the end.
 func Through[T any](s Stream[T], queue Queue, codec Codec[T], opt ...StepOpt) (Stream[T], Stream[Failed[Message]]) {
 	st := &step{callable: true, terminal: true, publishes: true, inFlight: defaultInFlight}
 	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
@@ -135,7 +135,11 @@ func Through[T any](s Stream[T], queue Queue, codec Codec[T], opt ...StepOpt) (S
 	}
 	s.p.append("through", st, opt, s.step)
 
-	received := Consume[Message](s.p, queue, Key(st.key+"-receive"), MaxInFlight(st.inFlight))
+	receive := []StepOpt{Key(st.key + "-receive"), MaxInFlight(st.inFlight)}
+	if st.partSet {
+		receive = append(receive, Part(st.partName))
+	}
+	received := Consume[Message](s.p, queue, receive...)
 	return decode(received, codec, []StepOpt{Key(st.key + "-decode")})
 }
 
@@ -284,7 +288,7 @@ func (p *publisher[T]) publish(ctx context.Context, group []letter) error {
 			group = group[1:]
 			continue
 		case err != nil:
-			if ctx.Err() == nil {
+			if ctx.Err() == nil && !isFatal(err) {
 				p.meter.gaveUp()
 				for _, l := range part {
 					if l.origin != nil {

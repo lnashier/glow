@@ -40,6 +40,61 @@ customers := ids.Map(getCustomer, limit)
 orders := ids.Map(getOrders, limit)
 ```
 
+## Share a limit between processes
+
+`Rate` counts the calls of one process. When several machines call the same API, bring a limiter that all of them ask:
+
+```go
+ids.Map(getCustomer, pipe.Replicas(8), pipe.RateBy(limiter))
+```
+
+A limiter has one method:
+
+```go
+type Limiter interface {
+	// Wait returns nil when the call may start, and counts it. It returns an error if ctx is done first, or if it can't find out.
+	Wait(ctx context.Context) error
+}
+```
+
+Glow has no limiter for a particular server, for the same reasons as for [queues](queues.md#design-notes). Most client libraries
+of key-value stores have one already, and then `Wait` is a few lines:
+
+```go
+func (l *Limiter) Wait(ctx context.Context) error {
+	for {
+		after, err := l.store.Take(ctx, "orders-api") // zero if the call may start now
+		if err != nil || after == 0 {
+			return err
+		}
+		select {
+		case <-time.After(after):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+```
+
+- **If the limiter can't be reached, the step waits** and asks again, with a growing delay up to 5 seconds. This doesn't use up
+  retries, and no item fails. Going on without a limit could get you blocked by the API. `LimiterFailed` in `Stats` counts these
+  errors.
+- **To give up, return `pipe.Permanent(err)`**, for example after a wrong password. The run ends then.
+- **Each call asks once**, retries too. So a call takes longer by the time of one request to the limiter.
+- With `Rate` at the same step, a call waits for the limiter first, then for `Rate`.
+
+Package `limitertest` checks your limiter. It simulates several processes that call as fast as they can:
+
+```go
+func TestLimiter(t *testing.T) {
+	const n, per = 20, 200 * time.Millisecond
+	limitertest.Run(t, n, per, func(t *testing.T) func() pipe.Limiter {
+		name := t.Name() // each test needs a new limit
+		return func() pipe.Limiter { return newLimiter(name, n, per) }
+	})
+}
+```
+
 ## Combine limits
 
 Give a step several limits when the API has several:
@@ -59,7 +114,6 @@ pipe.Batch(rows, 100, time.Second).Capture(insertAll, pipe.Rate(50, time.Second)
 ## What Glow doesn't do
 
 - **Read limits from responses**, such as the `Retry-After` header. Wait in your function before returning the error.
-- **Share a limit between processes.** That needs shared storage.
 
 ## Design notes
 

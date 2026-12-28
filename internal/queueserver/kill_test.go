@@ -43,6 +43,10 @@ func TestMain(m *testing.M) {
 		err = runServer(os.Getenv(childAddr), os.Getenv(childDir))
 	case "worker":
 		err = runWorker(os.Getenv(childAddr))
+	case "caller":
+		if err = runCaller(os.Getenv(childAddr)); err == nil {
+			os.Exit(0)
+		}
 	}
 	fmt.Println("error:", err)
 	os.Exit(1)

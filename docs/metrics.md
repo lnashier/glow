@@ -12,22 +12,23 @@ Call it at any time. Metrics are always on, so there is nothing to set up.
 
 ## What is measured
 
-| Field        | Meaning                                                               |
-|--------------|-----------------------------------------------------------------------|
-| `Step`       | Key of the step. Set it with `pipe.Key`.                              |
-| `Replicas`   | Number of replicas. The values below are totals for all of them.      |
-| `In`         | Items received.                                                       |
-| `Out`        | Items emitted.                                                        |
-| `Retries`    | Calls repeated after an error.                                        |
-| `Failed`     | Items that still failed after all the retries.                        |
-| `AckFailed`  | Calls of `Ack` or `Release` that failed, only for `Consume`.          |
-| `Late`       | Items dropped because they were emitted after your function returned. |
-| `Busy`       | Time spent in your function.                                          |
-| `Waiting`    | Time spent waiting for a retry delay or a rate limit.                 |
-| `Blocked`    | Time spent waiting for the next step to take an item.                 |
-| `Idle`       | Time spent waiting for input, or for the run to end.                  |
-| `InProgress` | Items not acknowledged or released yet, only for `Consume`.           |
-| `Oldest`     | How long the oldest of them has been in progress.                     |
+| Field           | Meaning                                                               |
+|-----------------|-----------------------------------------------------------------------|
+| `Step`          | Key of the step. Set it with `pipe.Key`.                              |
+| `Replicas`      | Number of replicas. The values below are totals for all of them.      |
+| `In`            | Items received.                                                       |
+| `Out`           | Items emitted.                                                        |
+| `Retries`       | Calls repeated after an error.                                        |
+| `Failed`        | Items that still failed after all the retries.                        |
+| `AckFailed`     | Calls of `Ack` or `Release` that failed, only for `Consume`.          |
+| `LimiterFailed` | Errors of the limiter, only for `RateBy`.                             |
+| `Late`          | Items dropped because they were emitted after your function returned. |
+| `Busy`          | Time spent in your function.                                          |
+| `Waiting`       | Time spent waiting for a retry delay or a rate limit.                 |
+| `Blocked`       | Time spent waiting for the next step to take an item.                 |
+| `Idle`          | Time spent waiting for input, or for the run to end.                  |
+| `InProgress`    | Items not acknowledged or released yet, only for `Consume`.           |
+| `Oldest`        | How long the oldest of them has been in progress.                     |
 
 A replica is always doing exactly one of `Busy`, `Waiting`, `Blocked` and `Idle`, so they add up to the length of the run times the number of
 replicas. Calls in progress are included: a call that hangs shows up as a step that stays busy.

@@ -145,6 +145,9 @@ type hop struct {
 // The work of a node counts from the moment before the item is sent to it. If the run is cut short, the work is not done and
 // keeps counting, and that is how [Pipeline.Run] finds the items to release.
 func (p *Pipeline) track(node string, next glow.NodeFunc) glow.NodeFunc {
+	if p.idle[node] {
+		return func(context.Context, any, func(any)) error { return nil }
+	}
 	h, ok := p.hops[node]
 	if !ok {
 		return next
@@ -176,7 +179,7 @@ func (p *Pipeline) track(node string, next glow.NodeFunc) glow.NodeFunc {
 			return err
 		}
 		if err != nil {
-			if ctx.Err() == nil {
+			if ctx.Err() == nil && !isFatal(err) {
 				in.fail()
 			}
 			if errors.Is(err, glow.ErrNodeGoingAway) {

@@ -1,6 +1,6 @@
 # Plan: run on several machines
 
-Status: approved on 2026-12-27, steps 1 to 3 are built. Builds on [survive a crash](survive-a-crash.md), which is built.
+Status: approved on 2026-12-27, steps 1 to 5 are built. Step 6 waits until users ask for it. Builds on [survive a crash](survive-a-crash.md), which is built.
 
 ## Summary
 
@@ -67,7 +67,7 @@ part after it. A part is everything that is still connected.
 - **`Part(name)` names the part that starts with a step.** It is an option of `Read`, `Consume` and `Through`. For `Through`, that is
   the part after the cut. Keys can't do that, because the key of `Through` belongs to its publishing step.
 - **A part can have several starts**, if their streams are merged later. One name is enough. `Run` returns an error if they have
-  different names.
+  different names. Separate parts with the same name run together.
 - **`RunParts` returns an error** for a name that doesn't exist, and for a pipeline that has a part without a name. So nobody
   forgets to run one.
 

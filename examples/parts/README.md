@@ -1,0 +1,14 @@
+### One Pipeline In Several Processes
+
+[pipeline.go](pipeline.go) has a pipeline that `Through` cuts into two parts, `resize` and `store`. Every process builds the whole
+pipeline. Then it runs all of it with `Run`, or some parts with `RunParts`.
+
+[main.go](main.go) does both. First, one process runs everything. Then two processes run the first part and two others the second
+one. The result has to be the same. The processes that store share a rate limit, see `RateBy`.
+
+A small server stands for a hosted queue and the shared limit, so there is nothing to install. The
+[guide](../../docs/shared-queue.md) explains what to watch out for.
+
+```shell
+go run .
+```

@@ -78,8 +78,8 @@ func (e *permanentError) Unwrap() error {
 // It returns false if the run ends before that.
 func (s *step) attempt(ctx context.Context, m *meter, f func() error) (int, bool, error) {
 	for n := 1; ; n++ {
-		if !s.allow(ctx, m) {
-			return n - 1, false, nil
+		if ok, err := s.allow(ctx, m); !ok {
+			return n - 1, err != nil, err
 		}
 		if n > 1 {
 			m.retried()
@@ -142,7 +142,7 @@ func process[In, Out any](ctx context.Context, s *step, m *meter, in In, f func(
 
 // afterAttempts adds the number of attempts to an error that ends the run.
 func afterAttempts(n int, err error) error {
-	if err == nil || n == 1 {
+	if err == nil || n <= 1 || isFatal(err) {
 		return err
 	}
 	return fmt.Errorf("after %d attempts: %w", n, err)

@@ -179,7 +179,8 @@ unstored.Redeliver(pipe.Exponential(time.Second, time.Minute))
 Glow works with any queue. It comes with one on the local disk, and one in memory for tests. To use a hosted queue, a broker or
 a database, [bring your own](docs/queues.md): it takes two methods, and there are tests to check them.
 
-With `Versions`, old and new versions of a program can share a queue, and `HeadersOf` helps to follow an item from one program to
+One pipeline can also be spread over several machines: `Through` cuts it into parts, and `RunParts` runs some of them. With
+`Versions`, old and new versions of a program can share a queue, and `HeadersOf` helps to follow an item from one program to
 the next. See how to [run on several machines](docs/shared-queue.md).
 
 An item can be processed more than once. See the [guide to acknowledgements](docs/acknowledgements.md).
@@ -202,7 +203,7 @@ pipe.Batch(rows, 100, time.Second).Capture(insertAll)
 ids.Map(getCustomer, pipe.Replicas(8), pipe.Rate(50, time.Second))
 ```
 
-Pass the same option to several steps to share one limit. See the [rate limiting guide](docs/rate-limiting.md).
+Pass the same option to several steps to share one limit. To share a limit between machines, bring a limiter and use `RateBy`. See the [rate limiting guide](docs/rate-limiting.md).
 
 ### Stop gracefully
 

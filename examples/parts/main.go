@@ -1,0 +1,156 @@
+// Parts runs one pipeline twice: in a single process, and spread over several ones. See pipeline.go for the pipeline.
+//
+// This file starts the processes on one machine, and a server that stands for a hosted queue and a shared rate limit. It checks
+// that the result is the same both times.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/lnashier/glow/internal/queueserver"
+	"github.com/lnashier/glow/pipe"
+	"github.com/lnashier/glow/pipe/memqueue"
+)
+
+const (
+	photos = 100
+	lease  = time.Second
+)
+
+func main() {
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+
+	var err error
+	switch len(os.Args) {
+	case 1:
+		err = demo(ctx)
+	case 3:
+		err = worker(ctx, os.Args[1], os.Args[2])
+	default:
+		err = fmt.Errorf("usage: parts [<url of the server> all|<part>]")
+	}
+	if err != nil {
+		fmt.Println("err:", err)
+		os.Exit(1)
+	}
+}
+
+// worker is a process that runs the pipeline, or a part of it.
+func worker(ctx context.Context, url, part string) error {
+	// In your program, these are your own
+	queues := Queues{
+		Photos:   queueserver.NewClient(url+"/photos", lease),
+		Previews: queueserver.NewClient(url+"/previews", lease),
+	}
+	p := newPipeline(queues, queueserver.NewLimitClient(url+"/limit"))
+	if part == "all" {
+		return p.Run(ctx)
+	}
+	return p.RunParts(ctx, part)
+}
+
+func demo(ctx context.Context) error {
+	one, err := run(ctx, "all")
+	if err != nil {
+		return err
+	}
+	several, err := run(ctx, "resize", "resize", "store", "store")
+	if err != nil || ctx.Err() != nil {
+		return err
+	}
+	if len(one) != photos || !maps.Equal(one, several) {
+		return fmt.Errorf("results differ: %d and %d previews", len(one), len(several))
+	}
+	fmt.Println("the results are the same")
+	return nil
+}
+
+// run starts a process for each of the parts, and returns what they have stored.
+func run(ctx context.Context, parts ...string) (map[string]string, error) {
+	in, middle := memqueue.New(), memqueue.New()
+	mux := http.NewServeMux()
+	mux.Handle("/photos/", http.StripPrefix("/photos", queueserver.New(in, lease)))
+	mux.Handle("/previews/", http.StripPrefix("/previews", queueserver.New(middle, lease)))
+	mux.Handle("/limit", queueserver.NewLimitServer(50, 200*time.Millisecond))
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	defer l.Close()
+	go func() { _ = http.Serve(l, mux) }()
+
+	for i := range photos {
+		body, err := json.Marshal(Photo{Name: fmt.Sprintf("photo%d.jpg", i+1), Pixels: 1000 * (i + 1)})
+		if err != nil {
+			return nil, err
+		}
+		if err := in.Publish(ctx, pipe.Message{ID: fmt.Sprintf("p%d", i+1), Body: body}); err != nil {
+			return nil, err
+		}
+	}
+
+	var mu sync.Mutex
+	stored := make(map[string]string)
+	var workers []*exec.Cmd
+	var reading sync.WaitGroup
+	defer func() {
+		for _, w := range workers {
+			if w.Process.Signal(syscall.SIGTERM) != nil {
+				_ = w.Process.Kill() // not every system has signals
+			}
+		}
+		reading.Wait()
+	}()
+	begin := time.Now()
+	for _, part := range parts {
+		w := exec.Command(os.Args[0], "http://"+l.Addr().String(), part)
+		w.Stderr = os.Stderr
+		out, err := w.StdoutPipe()
+		if err != nil {
+			return nil, err
+		}
+		if err := w.Start(); err != nil {
+			return nil, err
+		}
+		workers = append(workers, w)
+		reading.Go(func() {
+			for lines := bufio.NewScanner(out); lines.Scan(); {
+				f := strings.Fields(lines.Text())
+				if len(f) != 3 || f[0] != "stored" {
+					fmt.Println(part+":", lines.Text())
+					continue
+				}
+				mu.Lock()
+				stored[f[1]] = f[2]
+				mu.Unlock()
+			}
+			_ = w.Wait()
+		})
+	}
+	for in.Len()+middle.Len() > 0 {
+		select {
+		case <-time.After(10 * time.Millisecond):
+		case <-ctx.Done():
+			return nil, nil
+		}
+	}
+	time.Sleep(50 * time.Millisecond) // the last lines may still be on the way
+	mu.Lock()
+	defer mu.Unlock()
+	fmt.Printf("%d previews stored by processes that run %v, in %s\n", len(stored), parts, time.Since(begin).Round(100*time.Millisecond))
+	return maps.Clone(stored), nil
+}

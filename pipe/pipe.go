@@ -69,10 +69,12 @@ type Pipeline struct {
 	count int // number of steps added by the user
 	built bool
 	errs  []error
+	parts map[*step]string // name of the part that a step belongs to
 
 	// These are set before the nodes start
 	hops    map[string]*hop // for nodes that get items from Consume
 	current *run
+	idle    map[string]bool // nodes that have nothing to do in the current run
 }
 
 // step is a part of the pipeline. It has one node for each replica.
@@ -95,12 +97,15 @@ type step struct {
 	retries  int
 	delay    func(retry int) time.Duration
 	limits   []*limiter
+	limiters []Limiter
 
 	keyed      bool // set if the step makes batches by key
 	maxOpenSet bool
 	maxOpen    int
 
-	consume     bool  // set if the step reads from a Source
+	consume     bool // set if the step reads from a Source
+	partSet     bool
+	partName    string
 	queue       Queue // read by the step, nil if its Source is not a Queue
 	publishes   bool  // set if the step is the first one of Through
 	headersSet  bool
@@ -182,13 +187,26 @@ func (p *Pipeline) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	expect(steps)
-	for _, s := range steps {
+	return p.run(ctx, steps, steps)
+}
+
+// run runs some of the steps. The others get no data, because the first steps of their part do nothing.
+func (p *Pipeline) run(ctx context.Context, all, steps []*step) error {
+	expect(all)
+	for _, s := range all {
 		if s.begin != nil {
 			s.begin()
 		}
 	}
 	p.current = newRun()
+	p.idle = make(map[string]bool)
+	for _, s := range all {
+		if len(s.upstream) == 0 && !slices.Contains(steps, s) {
+			for _, key := range s.nodes() {
+				p.idle[key] = true
+			}
+		}
+	}
 	for _, s := range steps {
 		if s.consume {
 			s.intake.Store(newIntake(ctx, s))
@@ -198,8 +216,8 @@ func (p *Pipeline) Run(ctx context.Context) error {
 		}
 	}
 	measure(steps, idle)
-	err = p.net.Start(ctx)
-	measure(steps, off)
+	err := p.net.Start(ctx)
+	measure(all, off)
 	settleAll(steps)
 	if late := p.current.err(); late != nil {
 		return late
@@ -269,6 +287,9 @@ func (p *Pipeline) append(kind string, s *step, opt []StepOpt, upstream ...*step
 	if s.headersSet && (!s.publishes || s.headers == nil) {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w: a function is needed, and only for Through", s.key, ErrBadHeaders))
 	}
+	if s.partSet && (s.partName == "" || len(upstream) > 0 && !s.publishes) {
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: a name is needed, and only for Read, Consume and Through", s.key, ErrBadPart))
+	}
 	if s.inFlightSet && (!s.consume && !s.publishes || s.inFlight < 1) {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w: number must be positive, and is only for Consume and Through", s.key, ErrBadMaxInFlight))
 	}
@@ -280,6 +301,11 @@ func (p *Pipeline) append(kind string, s *step, opt []StepOpt, upstream ...*step
 	}
 	if s.maxOpenSet && (!s.keyed || s.maxOpen < 1) {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w: MaxOpen must be positive, and is only for BatchBy", s.key, ErrBadBatch))
+	}
+	for _, l := range s.limiters {
+		if !s.callable || l == nil {
+			p.errs = append(p.errs, fmt.Errorf("%s: %w: a limiter is needed, and a step that calls a function", s.key, ErrBadRate))
+		}
 	}
 	for _, l := range s.limits {
 		if !s.callable {
@@ -338,6 +364,7 @@ func (p *Pipeline) build() ([]*step, error) {
 		}
 	}
 	p.checkTracking()
+	p.findParts()
 	if len(p.errs) > 0 {
 		return nil, errors.Join(p.errs...)
 	}

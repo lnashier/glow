@@ -24,7 +24,9 @@ type StepStats struct {
 	// AckFailed counts calls of Ack and Release that have returned an error, see [Consume]. The source delivers these items
 	// again.
 	AckFailed int
-	Late      int // items dropped because they were emitted after the function had returned, see [Emit]
+	// LimiterFailed counts errors of the [Limiter], see [RateBy]. The step waits and asks again.
+	LimiterFailed int
+	Late          int // items dropped because they were emitted after the function had returned, see [Emit]
 
 	Idle    time.Duration // waiting for input, or for the run to end
 	Busy    time.Duration // in the function of the step; for Read, this includes waiting for the input
@@ -86,7 +88,7 @@ type meter struct {
 	run     *run
 	drained chan struct{} // closed when no emit is in progress anymore, nil unless a call waits for that
 
-	in, out, retries, failed, late int
+	in, out, retries, failed, late, limiterFailed int
 }
 
 // epoch is where the clock starts. Only the difference between two readings matters.
@@ -139,6 +141,12 @@ func (m *meter) retried() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.retries++
+}
+
+func (m *meter) limiterHasFailed() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.limiterFailed++
 }
 
 func (m *meter) gaveUp() {
@@ -290,6 +298,7 @@ func (m *meter) addTo(s *StepStats) {
 	s.Retries += m.retries
 	s.Failed += m.failed
 	s.Late += m.late
+	s.LimiterFailed += m.limiterFailed
 	s.Idle += m.times[idle]
 	s.Busy += m.times[busy]
 	s.Waiting += m.times[waiting]

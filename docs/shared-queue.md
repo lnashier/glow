@@ -18,7 +18,7 @@ This is the right answer for most services. Add copies when messages wait too lo
 not enough to do. What is different from a single process:
 
 - **Limits are for each process.** With `Rate(50, time.Second)`, ten copies make up to 500 calls per second. Divide the limit by the
-  largest number of copies.
+  largest number of copies, or [share a limit](rate-limiting.md#share-a-limit-between-processes).
 - **Batches are smaller.** Items of one customer go to different copies, so `BatchBy` has fewer items for each key.
 - **There is no order** between items in different processes.
 - **Slow work needs a low `MaxInFlight`.** A process takes up to 1000 messages by default. If each one takes a minute, the first copy
@@ -62,7 +62,43 @@ of an insert. Do this before the `Batch`, because a batch has no ID.
 
 The [complete example](../examples/workers/README.md) runs both programs in five processes, and kills one of them.
 
-`Through` does the same inside one program. It both publishes and receives, so use it when the same machines run both halves.
+## Run parts of one pipeline
+
+With two programs, nobody checks that they fit together, and a test has to start both. Instead, you can write one pipeline that
+`Through` cuts into parts, and choose which parts a process runs:
+
+```go
+func newPipeline(uploads, texts pipe.Queue) *pipe.Pipeline {
+	p := pipe.New(glow.StopOnDone(), glow.StopGracetime(10*time.Second))
+	recordings, unreadable := pipe.Decode(pipe.Consume(p, uploads, pipe.Part("transcribe")), pipe.JSON[Recording]())
+	unreadable.Capture(reject)
+	made := recordings.Map(speechToText, pipe.Key("transcribe"), pipe.Replicas(4))
+
+	transcripts, unreadable := pipe.Through(made, texts, pipe.JSON[Transcript](), pipe.Part("store"))
+	unreadable.Capture(reject)
+	transcripts.Capture(store)
+	return p
+}
+```
+
+```go
+p.Run(ctx)                    // everything, for development and tests
+p.RunParts(ctx, "transcribe") // only this part, on the machines with a GPU
+```
+
+A part is everything that is still connected after the cut. `Part` names the part that starts with a `Read`, a `Consume` or a
+`Through`. For `Through`, that is the part that receives from the queue. All parts need a name before you can use `RunParts`, so
+that none is forgotten.
+
+- **A part that starts with `Read` should run in one process only.** Each process that runs it reads the whole input. `Consume` and
+  `Through` have no such limit.
+- **The queues must be shared.** With `memqueue` or `diskqueue`, all parts have to run in the same process. Glow can't check that.
+- **Every process builds all the steps**, so it gets all the queues. Let your adapter connect when it is used, and a machine doesn't
+  need access to the others.
+- **`Collect` and `Count` have no result** if their part didn't run. `Get` tells that apart from zero.
+
+In a test, use `memqueue` and `Run`, and the whole pipeline runs in one process without a server. The
+[parts example](../examples/parts/README.md) runs a pipeline both ways and compares the results.
 
 ## Stop and deploy
 

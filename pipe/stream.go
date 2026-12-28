@@ -99,8 +99,8 @@ func (s Stream[T]) Map[Out any](f func(ctx context.Context, in T, emit Emit[Out]
 		}
 		if st.retries == 0 {
 			return addTryNode(s.p, key, m, func(ctx context.Context, in T, emit Emit[Out]) error {
-				if !st.allow(ctx, m) {
-					return nil
+				if ok, err := st.allow(ctx, m); !ok {
+					return err
 				}
 				return sending(ctx, m, emit, func(emit Emit[Out]) error {
 					return f(ctx, in, emit)
@@ -140,7 +140,7 @@ func TryMap[T, Out any](s Stream[T], f func(ctx context.Context, in T, emit Emit
 		return addTryNode(s.p, key, m, func(ctx context.Context, in T, emit Emit[outcome[T, Out]]) error {
 			out, attempts, done, err := process(ctx, st, m, in, f)
 			switch {
-			case errors.Is(err, glow.ErrNodeGoingAway):
+			case errors.Is(err, glow.ErrNodeGoingAway), isFatal(err):
 				return err
 			case !done || err != nil && ctx.Err() != nil:
 				return nil
@@ -266,7 +266,7 @@ func TryCapture[T any](s Stream[T], f func(ctx context.Context, in T) error, opt
 				return f(ctx, in)
 			})
 			switch {
-			case errors.Is(err, glow.ErrNodeGoingAway):
+			case errors.Is(err, glow.ErrNodeGoingAway), isFatal(err):
 				return err
 			case done && err != nil && ctx.Err() == nil:
 				m.gaveUp()
@@ -409,7 +409,7 @@ func (t turn) take(ctx context.Context, m *meter, f func() error) error {
 	if err != nil && !errors.Is(err, glow.ErrNodeGoingAway) && m.unneeded() {
 		return nil
 	}
-	if err != nil && !errors.Is(err, glow.ErrNodeGoingAway) && ctx.Err() == nil {
+	if err != nil && !errors.Is(err, glow.ErrNodeGoingAway) && !isFatal(err) && ctx.Err() == nil {
 		m.gaveUp()
 	}
 	return err

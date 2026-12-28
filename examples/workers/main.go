@@ -84,7 +84,9 @@ func demo(ctx context.Context) error {
 	}
 	defer func() {
 		for _, w := range workers {
-			_ = w.Process.Signal(syscall.SIGTERM)
+			if w.Process.Signal(syscall.SIGTERM) != nil {
+				_ = w.Process.Kill() // not every system has signals
+			}
 		}
 		d.reading.Wait()
 	}()

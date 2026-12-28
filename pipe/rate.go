@@ -10,13 +10,14 @@ import (
 	"time"
 )
 
-// ErrBadRate is returned when [Rate] is used with a step that doesn't support it, or with values that are not positive.
+// ErrBadRate is returned when [Rate] or [RateBy] is used with a step that doesn't support it, or with a wrong value.
 var ErrBadRate = errors.New("bad rate")
 
 // Rate limits the step to n calls in any period of length per. Further calls wait for their turn.
 //
 // All replicas share the limit, and retries count too. The first n calls start right away; to spread calls evenly, use a
 // shorter period. Pass the same option to several steps to share one limit. A step can have more than one limit.
+// To share a limit between processes, see [RateBy].
 //
 // It works with [Stream.Map], [TryMap], [Stream.Capture] and [TryCapture].
 func Rate(n int, per time.Duration) StepOpt {
@@ -47,18 +48,21 @@ type limiter struct {
 }
 
 // allow waits until the function may be called. It returns false if the run ends before that.
-func (s *step) allow(ctx context.Context, m *meter) bool {
+func (s *step) allow(ctx context.Context, m *meter) (bool, error) {
+	if ok, err := s.ask(ctx, m); !ok {
+		return false, err
+	}
 	if len(s.limits) == 0 {
-		return true
+		return true, nil
 	}
 	for {
 		d := s.reserve()
 		if d <= 0 {
-			return ctx.Err() == nil
+			return ctx.Err() == nil, nil
 		}
 		// Another replica could be faster, so it may take more than one wait
 		if !m.sleep(ctx, d) {
-			return false
+			return false, nil
 		}
 	}
 }
