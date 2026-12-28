@@ -20,23 +20,25 @@ import (
 
 // Message is what the queue delivers.
 type Message struct {
-	Receipt string
+	ID      string
 	Body    string
+	Attempt int
 }
 
-// queue delivers messages at least once, like most of the hosted queues.
+// queue delivers messages at least once, like most of the hosted queues. It is a [pipe.Source].
 // A received message is hidden for a while, and delivered again unless it is deleted by then.
 type queue struct {
 	mu        sync.Mutex
 	published int
-	messages  map[string]string    // body by receipt
+	messages  map[string]string    // body by ID
+	attempts  map[string]int       // number of deliveries
 	hidden    map[string]time.Time // when to deliver the message again
-	ready     []string             // receipts to deliver
+	ready     []string             // messages to deliver
 	begin     time.Time
 }
 
 const (
-	hideFor  = time.Second
+	hideFor  = 2 * time.Second // an event usually takes much less than that
 	pollWait = 200 * time.Millisecond
 )
 
@@ -45,6 +47,7 @@ var errQueueDown = errors.New("queue is down")
 func newQueue() *queue {
 	return &queue{
 		messages: make(map[string]string),
+		attempts: make(map[string]int),
 		hidden:   make(map[string]time.Time),
 		begin:    time.Now(),
 	}
@@ -79,15 +82,21 @@ func (q *queue) publish(ctx context.Context) {
 	}
 }
 
-// receiveAll is the function of the first step. It returns only when it is told to stop, or the queue is down.
-func (q *queue) receiveAll(ctx context.Context, emit pipe.Emit[Message]) error {
+// Receive delivers messages until it is told to stop, or the queue is down.
+func (q *queue) Receive(ctx context.Context, emit func(pipe.Delivery[Message]) bool) error {
 	for {
 		messages, err := q.receive(ctx, 10)
 		if err != nil {
 			return err
 		}
 		for _, m := range messages {
-			if !emit(m) {
+			if !emit(pipe.Delivery[Message]{
+				Item:    m,
+				ID:      m.ID,
+				Attempt: m.Attempt,
+				Ack:     func(ctx context.Context) error { return q.delete(ctx, m.ID) },
+				Release: func(ctx context.Context, r pipe.Redelivery) error { return q.release(ctx, m.ID, r) },
+			}) {
 				return nil // the rest will be delivered again
 			}
 		}
@@ -115,36 +124,61 @@ func (q *queue) take(n int) ([]Message, error) {
 	if up := now.Sub(q.begin); up > time.Second && up < 1200*time.Millisecond {
 		return nil, errQueueDown
 	}
-	for receipt, until := range q.hidden {
+	for id, until := range q.hidden {
 		if now.After(until) {
-			delete(q.hidden, receipt)
-			q.ready = append(q.ready, receipt)
+			delete(q.hidden, id)
+			q.ready = append(q.ready, id)
 		}
 	}
 	var messages []Message
 	for len(q.ready) > 0 && len(messages) < n {
-		receipt := q.ready[0]
+		id := q.ready[0]
 		q.ready = q.ready[1:]
-		if body, ok := q.messages[receipt]; ok {
-			messages = append(messages, Message{receipt, body})
-			q.hidden[receipt] = now.Add(hideFor)
+		if body, ok := q.messages[id]; ok {
+			q.attempts[id]++
+			messages = append(messages, Message{id, body, q.attempts[id]})
+			q.hidden[id] = now.Add(hideFor)
 		}
 	}
 	return messages, nil
 }
 
-func (q *queue) delete(ctx context.Context, receipts []string) error {
+// delete is called when a message is done. If it fails, the message is delivered again, and that does no harm.
+func (q *queue) delete(ctx context.Context, id string) error {
+	if err := q.request(ctx); err != nil {
+		return err
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	delete(q.messages, id)
+	delete(q.attempts, id)
+	delete(q.hidden, id)
+	return nil
+}
+
+// release is called when a message has to be delivered again.
+func (q *queue) release(ctx context.Context, id string, r pipe.Redelivery) error {
+	if err := q.request(ctx); err != nil {
+		return err
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if _, ok := q.messages[id]; !ok {
+		return nil // it was delivered twice, and the other one is done
+	}
+	q.hidden[id] = time.Now().Add(r.After)
+	if r.Uncounted {
+		q.attempts[id]--
+	}
+	return nil
+}
+
+func (q *queue) request(ctx context.Context) error {
 	if err := pause(ctx, 2*time.Millisecond); err != nil {
 		return err
 	}
 	if rand.IntN(20) == 0 {
 		return errors.New("queue is busy")
-	}
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	for _, r := range receipts {
-		delete(q.messages, r)
-		delete(q.hidden, r)
 	}
 	return nil
 }
@@ -182,9 +216,9 @@ func (a *accountAPI) price(ctx context.Context, e Event, emit pipe.Emit[PricedEv
 
 // Rejected is a message that can't be processed.
 type Rejected struct {
-	Receipt string
-	Item    string
-	Reason  string
+	ID     string
+	Item   string
+	Reason string
 }
 
 // database stores each event once, no matter how many times it is inserted.
@@ -200,7 +234,7 @@ func newDatabase() *database {
 	return &database{events: make(map[string]PricedEvent), rejected: make(map[string]Rejected)}
 }
 
-func (d *database) insert(ctx context.Context, events []PricedEvent) error {
+func (d *database) insert(ctx context.Context, b pipe.KeyBatch[string, PricedEvent]) error {
 	if err := pause(ctx, 10*time.Millisecond); err != nil {
 		return err
 	}
@@ -210,7 +244,7 @@ func (d *database) insert(ctx context.Context, events []PricedEvent) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for _, e := range events {
+	for _, e := range b.Items {
 		if _, ok := d.events[e.ID]; ok {
 			d.duplicates++
 			continue
@@ -223,15 +257,14 @@ func (d *database) insert(ctx context.Context, events []PricedEvent) error {
 	return nil
 }
 
-// reject stores a message that can't be processed, and emits its receipt.
-func (d *database) reject(ctx context.Context, r Rejected, emit pipe.Emit[string]) error {
+// reject stores a message that can't be processed.
+func (d *database) reject(ctx context.Context, r Rejected) error {
 	if err := pause(ctx, 2*time.Millisecond); err != nil {
 		return err
 	}
 	d.mu.Lock()
-	d.rejected[r.Receipt] = r
-	d.mu.Unlock()
-	emit(r.Receipt)
+	defer d.mu.Unlock()
+	d.rejected[r.ID] = r
 	return nil
 }
 

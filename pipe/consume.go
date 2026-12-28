@@ -87,7 +87,7 @@ func Consume[T any](p *Pipeline, source Source[T], opt ...StepOpt) Stream[T] {
 			if c == nil {
 				return errLostContext
 			}
-			run, in := m.runNow(), st.intake
+			run, in := m.runNow(), st.intake.Load()
 			m.set(busy)
 			defer m.set(idle)
 
@@ -111,11 +111,11 @@ func Consume[T any](p *Pipeline, source Source[T], opt ...StepOpt) Stream[T] {
 				}
 				defer func() { <-turn }()
 
-				a := in.accept(receiveCtx, d.Attempt, d.Ack, d.Release)
+				a := in.accept(receiveCtx, d.ID, d.Attempt, d.Ack, d.Release)
 				if a == nil {
 					return false
 				}
-				c.sendAs(&a.ticket, func() { emit(d.Item) })
+				c.sendAs(&a.origin, func() { emit(d.Item) })
 				return true
 			}
 
@@ -192,8 +192,12 @@ type intake struct {
 
 // accepted is an item in progress.
 type accepted struct {
-	ticket
+	ticket  ticket
+	origin  origin
 	intake  *intake
+	since   time.Duration // when it was accepted
+	settled bool          // set when Ack or Release is about to be called, guarded by the intake
+	id      string
 	attempt int
 	ack     func(context.Context) error
 	release func(context.Context, Redelivery) error
@@ -206,7 +210,7 @@ func newIntake(ctx context.Context, s *step) *intake {
 }
 
 // accept waits until there is room for the item. It returns nil if ctx is done first.
-func (in *intake) accept(ctx context.Context, attempt int, ack func(context.Context) error, release func(context.Context, Redelivery) error) *accepted {
+func (in *intake) accept(ctx context.Context, id string, attempt int, ack func(context.Context) error, release func(context.Context, Redelivery) error) *accepted {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -215,8 +219,9 @@ func (in *intake) accept(ctx context.Context, attempt int, ack func(context.Cont
 	case <-ctx.Done():
 		return nil
 	}
-	a := &accepted{intake: in, attempt: attempt, ack: ack, release: release}
-	a.owner = a
+	a := &accepted{intake: in, since: clock(), id: id, attempt: attempt, ack: ack, release: release}
+	a.ticket.owner = a
+	a.origin = origin{ticket: &a.ticket, root: a}
 
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -236,21 +241,21 @@ func (a *accepted) settle() {
 		// The run has ended meanwhile, and the item was released
 		return
 	}
-	delete(in.open, a)
+	a.settled = true
 	in.calls.Go(a.tell)
 }
 
 // tell calls Ack or Release. It has a goroutine of its own, so that a slow source doesn't block the steps.
 func (a *accepted) tell() {
-	defer func() { <-a.intake.slots }()
+	defer a.intake.remove(a)
 	var err error
-	switch flags := a.flags.Load(); {
-	case a.left.Load() > 0:
+	switch flags := a.ticket.flags.Load(); {
+	case a.ticket.left.Load() > 0:
 		// The run has ended before the item was done
 		err = a.giveUp(Redelivery{Uncounted: flags&itemFailed == 0})
 	case flags&givenBack != 0:
 		var r Redelivery
-		if delay := a.delay.Load(); delay != nil {
+		if delay := a.ticket.delay.Load(); delay != nil {
 			r.After = max(0, (*delay)(max(1, a.attempt)))
 		}
 		err = a.giveUp(r)
@@ -280,18 +285,40 @@ func (in *intake) close() {
 	defer in.mu.Unlock()
 	in.closed = true
 	for a := range in.open {
-		in.calls.Go(a.tell)
+		if !a.settled {
+			a.settled = true
+			in.calls.Go(a.tell)
+		}
 	}
-	clear(in.open)
+}
+
+// remove makes room for another item.
+func (in *intake) remove(a *accepted) {
+	in.mu.Lock()
+	delete(in.open, a)
+	in.mu.Unlock()
+	<-in.slots
+}
+
+// progress returns the number of items in progress, and for how long the oldest one has been.
+func (in *intake) progress() (int, time.Duration) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	now := clock()
+	var oldest time.Duration
+	for a := range in.open {
+		oldest = max(oldest, now-a.since)
+	}
+	return len(in.open), oldest
 }
 
 // settleAll ends the run for the source of every Consume step, and waits for Ack and Release.
 func settleAll(steps []*step) {
 	var intakes []*intake
 	for _, s := range steps {
-		if s.intake != nil {
-			s.intake.close()
-			intakes = append(intakes, s.intake)
+		if in := s.intake.Load(); in != nil {
+			in.close()
+			intakes = append(intakes, in)
 		}
 	}
 	if len(intakes) == 0 {
@@ -311,16 +338,21 @@ func settleAll(steps []*step) {
 
 // checkTracking finds out which steps get items from Consume, and checks the rules for them.
 func (p *Pipeline) checkTracking() {
-	plain := make(map[*step]bool) // steps that get items from Read
+	plain := make(map[*step]bool)   // steps that get items from Read
+	batched := make(map[*step]bool) // steps that get batches, or items made from them
 	for _, s := range p.steps {
 		s.tracked = s.consume
 		plain[s] = !s.consume && len(s.upstream) == 0
 		for _, up := range s.upstream {
 			s.tracked = s.tracked || up.tracked
 			plain[s] = plain[s] || plain[up]
+			batched[s] = batched[s] || batched[up] || up.batches
 		}
 		if s.redeliver && plain[s] {
 			p.errs = append(p.errs, fmt.Errorf("%s: %w: items of Read can't be delivered again", s.key, ErrBadRedeliver))
+		}
+		if s.counts && (plain[s] || batched[s]) {
+			p.errs = append(p.errs, fmt.Errorf("%s: %w: deliveries of items from Read or a batch are not counted", s.key, ErrBadMaxDeliveries))
 		}
 		if s.endless && s.tracked {
 			p.errs = append(p.errs, fmt.Errorf("%s: %w: it needs a time limit after Consume, or items could wait forever", s.key, ErrBadBatch))

@@ -71,7 +71,7 @@ type Pipeline struct {
 	errs  []error
 
 	// These are set before the nodes start
-	fans    map[string]int // for nodes that get items from Consume, the number of nodes that receive each item they emit
+	hops    map[string]*hop // for nodes that get items from Consume
 	current *run
 }
 
@@ -103,11 +103,14 @@ type step struct {
 	consume     bool // set if the step reads from a Source
 	inFlightSet bool
 	inFlight    int
-	intake      *intake // of the current run
+	intake      atomic.Pointer[intake] // of the current run
 	ackFailed   atomic.Int64
-	tracked     bool // set if the step gets items from Consume
-	redeliver   bool // set if the step gives items back to the Source
-	endless     bool // set if the step may hold back items without a time limit
+	tracked     bool   // set if the step gets items from Consume
+	redeliver   bool   // set if the step gives items back to the Source
+	counts      bool   // set if the step needs the number of deliveries
+	batches     bool   // set if the step makes batches
+	makes       string // key used in the IDs of items made by the step, empty if it only passes them on
+	endless     bool   // set if the step may hold back items without a time limit
 
 	part   bool     // set if the step is a part of another one
 	meters []*meter // one for each replica
@@ -155,7 +158,7 @@ func Buffer(n int) StepOpt {
 
 // New creates an empty pipeline.
 func New(opt ...glow.NetworkOpt) *Pipeline {
-	p := &Pipeline{fans: make(map[string]int)}
+	p := &Pipeline{hops: make(map[string]*hop)}
 	p.net = glow.New(append([]glow.NetworkOpt{glow.Middleware(p.track)}, opt...)...)
 	return p
 }
@@ -184,7 +187,7 @@ func (p *Pipeline) Run(ctx context.Context) error {
 	p.current = newRun()
 	for _, s := range steps {
 		if s.consume {
-			s.intake = newIntake(ctx, s)
+			s.intake.Store(newIntake(ctx, s))
 		}
 		for _, m := range s.meters {
 			m.start(p.current)
@@ -361,21 +364,21 @@ func (p *Pipeline) build() ([]*step, error) {
 
 	// add prepares a node to be linked. If it shares its data between the receivers, each item goes to only one of them.
 	shares := make(map[string]bool)
-	add := func(key string, shared, tracked bool) {
+	add := func(key, makes string, shared, tracked bool) {
 		shares[key] = shared
 		if tracked {
-			p.fans[key] = 0
+			p.hops[key] = &hop{makes: makes}
 		}
 	}
 	link := func(from, to string, opt ...glow.LinkOpt) {
 		check(to, p.net.AddLink(from, to, opt...))
-		if n, ok := p.fans[from]; ok && (n == 0 || !shares[from]) {
-			p.fans[from]++
+		if h, ok := p.hops[from]; ok && (h.fan == 0 || !shares[from]) {
+			h.fan++
 		}
 	}
 	for _, s := range p.steps {
 		for _, key := range s.nodes() {
-			add(key, distributors[s], s.tracked)
+			add(key, s.makes, distributors[s], s.tracked)
 		}
 		var inputs []string // nodes that send data to this step
 		for i, up := range s.upstream {
@@ -386,7 +389,7 @@ func (p *Pipeline) build() ([]*step, error) {
 				again := fmt.Sprintf("%s-again%d", s.key, i)
 				_, err := p.net.AddNode(glow.Key(again), glow.EmitFunc(forward))
 				check(again, err)
-				add(again, false, up.tracked)
+				add(again, "", false, up.tracked)
 				for _, key := range from {
 					link(key, again)
 				}
@@ -398,7 +401,7 @@ func (p *Pipeline) build() ([]*step, error) {
 				share := s.key + "-share"
 				_, err := p.net.AddNode(glow.Key(share), glow.Distributor(), glow.EmitFunc(forward))
 				check(share, err)
-				add(share, true, up.tracked)
+				add(share, "", true, up.tracked)
 				for _, key := range from {
 					link(key, share)
 				}

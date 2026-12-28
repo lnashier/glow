@@ -3,12 +3,14 @@
 A service that reads usage events from a queue, adds the price for each account, and stores them in a database. It shows
 how to use [pipe](https://pkg.go.dev/github.com/lnashier/glow/pipe) in a program that runs all the time:
 
-- **Nothing is lost.** An event is deleted from the queue only after it is stored. The queue delivers it again otherwise.
+- **Nothing is lost.** The queue is read with `Consume`, so an event is deleted from it only after it is stored. Otherwise the
+  queue delivers it again. `queue` in [backends.go](backends.go) shows how to write such a source.
 - **Nothing is stored twice.** Events can be delivered more than once, so the database skips the ones it already has.
 - **Batches.** Events of the same account are stored together, up to 50 at a time, without waiting for longer than 200ms.
 - **Limits.** The account API is called at most 100 times in 100ms, retries included.
 - **Failures.** Calls are retried with a growing delay. If the queue is down, the pipeline is started again after a while.
-  Events that can never be processed are moved away with the reason.
+  Events that still can't be priced or stored go back to the queue, to be delivered again later. Events that can never be
+  processed, or were delivered too many times, are stored with the reason.
 - **Shutdown.** `Ctrl+C` stops reading from the queue, and lets events in progress finish.
 - **Metrics.** What each step does is served in the format of Prometheus, see [metrics](../../docs/metrics.md).
 

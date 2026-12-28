@@ -60,10 +60,10 @@ func (t *ticket) fail() {
 	}
 }
 
-// envelope is an item together with its ticket, on the way between two nodes.
+// envelope is an item together with its origin, on the way between two nodes.
 type envelope struct {
 	data   any
-	ticket *ticket
+	origin *origin
 }
 
 // LogValue makes the log show only the item.
@@ -71,10 +71,10 @@ func (e envelope) LogValue() slog.Value {
 	return slog.AnyValue(e.data)
 }
 
-// open returns the item, and its ticket if it has one.
-func open(data any) (any, *ticket) {
+// open returns the item, and its origin if it comes from [Consume].
+func open(data any) (any, *origin) {
 	if e, ok := data.(envelope); ok {
-		return e.data, e.ticket
+		return e.data, e.origin
 	}
 	return data, nil
 }
@@ -82,12 +82,12 @@ func open(data any) (any, *ticket) {
 // tracked is the context of a node function that gets items from [Consume].
 type tracked struct {
 	context.Context
-	in      *ticket     // of the item, nil if the function reads the items itself
-	emitted atomic.Bool // set if something was made from the item
-	skipped atomic.Bool // set if the item was not processed because nobody needs it
+	in      *origin      // of the item, nil if the function reads the items itself
+	emitted atomic.Int64 // number of items made from the item
+	skipped atomic.Bool  // set if the item was not processed because nobody needs it
 
-	// A function that reads the items itself sets the ticket for what it emits next.
-	out  *ticket
+	// A function that reads the items itself sets the origin of what it emits next.
+	out  *origin
 	used bool
 }
 
@@ -113,23 +113,29 @@ func skip(ctx context.Context) {
 	}
 }
 
-// sendAs calls emit, and uses t for what it emits. The caller must not call it concurrently.
-func (c *tracked) sendAs(t *ticket, emit func()) {
+// sendAs calls emit, and uses o for what it emits. The caller must not call it concurrently.
+func (c *tracked) sendAs(o *origin, emit func()) {
 	// It counts as work until everything is sent, so that it can't be done too early
-	t.left.Store(1)
-	c.out, c.used = t, false
+	o.left.Store(1)
+	c.out, c.used = o, false
 	emit()
 	c.out = nil
 	if !c.used {
 		// Middleware has dropped it
-		t.flags.Or(finished)
+		o.flags.Or(finished)
 	}
-	t.done()
+	o.done()
 }
 
 // sendBatch is like sendAs, for a batch made from items with these tickets.
 func (c *tracked) sendBatch(items []*ticket, emit func()) {
-	c.sendAs(&ticket{parents: items}, emit)
+	c.sendAs(&origin{ticket: &ticket{parents: items}}, emit)
+}
+
+// hop tells what happens to the items emitted by a node.
+type hop struct {
+	fan   int    // number of nodes that receive each item
+	makes string // key of the step if the items are new ones, empty if it only passes them on
 }
 
 // track is a middleware that counts the work left for items of [Consume]. It is the outermost one, so the others see only the
@@ -138,7 +144,7 @@ func (c *tracked) sendBatch(items []*ticket, emit func()) {
 // The work of a node counts from the moment before the item is sent to it. If the run is cut short, the work is not done and
 // keeps counting, and that is how [Pipeline.Run] finds the items to release.
 func (p *Pipeline) track(node string, next glow.NodeFunc) glow.NodeFunc {
-	fan, ok := p.fans[node]
+	h, ok := p.hops[node]
 	if !ok {
 		return next
 	}
@@ -150,17 +156,20 @@ func (p *Pipeline) track(node string, next glow.NodeFunc) glow.NodeFunc {
 		data, in := open(data)
 		c := &tracked{Context: ctx, in: in}
 		err := next(c, data, func(out any) {
-			t := c.in
+			o := c.in
 			if c.out != nil {
-				t, c.used = c.out, true
+				o, c.used = c.out, true
 			}
-			if t == nil {
+			if o == nil {
 				emit(out)
 				return
 			}
-			c.emitted.Store(true)
-			t.left.Add(int64(fan))
-			emit(envelope{out, t})
+			n := c.emitted.Add(1)
+			if h.makes != "" && o.root != nil {
+				o = &origin{ticket: o.ticket, root: o.root, parent: o, step: h.makes, index: int(n - 1)}
+			}
+			o.left.Add(int64(h.fan))
+			emit(envelope{out, o})
 		})
 		if in == nil {
 			return err
@@ -178,7 +187,7 @@ func (p *Pipeline) track(node string, next glow.NodeFunc) glow.NodeFunc {
 			// The function may have returned only because of that
 			return nil
 		}
-		if !c.emitted.Load() && !c.skipped.Load() {
+		if c.emitted.Load() == 0 && !c.skipped.Load() {
 			in.flags.Or(finished)
 		}
 		in.done()

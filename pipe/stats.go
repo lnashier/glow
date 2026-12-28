@@ -30,10 +30,15 @@ type StepStats struct {
 	Busy    time.Duration // in the function of the step; for Read, this includes waiting for the input
 	Waiting time.Duration // waiting for a retry delay or a rate limit
 	Blocked time.Duration // waiting for the next step to take an item
+
+	// These are for [Consume], and tell how it is now. They are zero when the pipeline is not running.
+	InProgress int           // items accepted, but not acknowledged or released yet
+	Oldest     time.Duration // how long the oldest of them has been in progress
 }
 
 // Stats reports what each step has done, in the order the steps were added.
-// It is safe to call at any time, also while the pipeline is running. Values never go down.
+// It is safe to call at any time, also while the pipeline is running. Values never go down,
+// except InProgress and Oldest.
 func (p *Pipeline) Stats() []StepStats {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -48,6 +53,9 @@ func (p *Pipeline) Stats() []StepStats {
 			m.addTo(&stats)
 		}
 		stats.AckFailed = int(s.ackFailed.Load())
+		if in := s.intake.Load(); in != nil {
+			stats.InProgress, stats.Oldest = in.progress()
+		}
 		all = append(all, stats)
 	}
 	return all

@@ -41,7 +41,7 @@ func MaxOpen(n int) StepOpt {
 // Batch is a function because Go doesn't allow a method of Stream[T] to return Stream[[]T].
 func Batch[T any](s Stream[T], size int, wait time.Duration, opt ...StepOpt) Stream[[]T] {
 	st := &step{}
-	st.endless = wait == 0
+	st.batches, st.endless = true, wait == 0
 	st.add = addBatches(s.p, st, size, wait,
 		func(T) struct{} { return struct{}{} },
 		func(b KeyBatch[struct{}, T], emit func(any)) { emit(b.Items) },
@@ -58,7 +58,7 @@ func Batch[T any](s Stream[T], size int, wait time.Duration, opt ...StepOpt) Str
 // Items with the same key stay in order, unless the step has [Replicas]: each replica fills its own batches.
 func BatchBy[T any, K comparable](s Stream[T], key func(in T) K, size int, wait time.Duration, opt ...StepOpt) Stream[KeyBatch[K, T]] {
 	st := &step{maxOpen: defaultMaxOpen, keyed: true}
-	st.endless = wait == 0
+	st.batches, st.endless = true, wait == 0
 	st.add = addBatches(s.p, st, size, wait, key,
 		func(b KeyBatch[K, T], emit func(any)) { emit(b) },
 	)
@@ -164,14 +164,14 @@ func (b *batcher[K, T]) run(ctx context.Context, in <-chan any, key func(T) K) {
 			}
 			b.meter.received()
 			// The type is right, unless it is nil of an interface type, and that is the zero value
-			data, ticket := open(d)
+			data, origin := open(d)
 			t, _ := data.(T)
-			b.add(key(t), t, ticket)
+			b.add(key(t), t, origin)
 		}
 	}
 }
 
-func (b *batcher[K, T]) add(key K, data T, ticket *ticket) {
+func (b *batcher[K, T]) add(key K, data T, origin *origin) {
 	e, ok := b.open[key]
 	if !ok {
 		if b.maxOpen > 0 && b.order.Len() == b.maxOpen {
@@ -185,8 +185,8 @@ func (b *batcher[K, T]) add(key K, data T, ticket *ticket) {
 	}
 	batch := e.Value.(*openBatch[K, T])
 	batch.Items = append(batch.Items, data)
-	if ticket != nil {
-		batch.tickets = append(batch.tickets, ticket)
+	if origin != nil {
+		batch.tickets = append(batch.tickets, origin.ticket)
 	}
 	if len(batch.Items) == b.size {
 		b.send(e)

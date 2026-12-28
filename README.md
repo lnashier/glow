@@ -125,6 +125,7 @@ compile.
 | `Take`                          | Passes on the first items, then ends the input.                            |
 | `Merge`, `MergeAs`              | Joins streams of the same type.                                            |
 | `Capture`, `TryCapture`         | Consumes the items.                                                        |
+| `MaxDeliveries`                 | Sets aside items that the source has delivered too many times.             |
 | `Redeliver`                     | Gives items back to the source of `Consume`, to be delivered again.        |
 | `Collect`, `Count`              | Returns all the items, or their number, after the run.                     |
 

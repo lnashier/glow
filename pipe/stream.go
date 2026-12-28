@@ -119,7 +119,9 @@ func (s Stream[T]) Map[Out any](f func(ctx context.Context, in T, emit Emit[Out]
 			return nil
 		}, opt)
 	}
-	return Stream[Out]{s.p, s.p.append("map", st, opt, s.step)}
+	s.p.append("map", st, opt, s.step)
+	st.makes = st.key
+	return Stream[Out]{s.p, st}
 }
 
 // TryMap is like [Stream.Map], but an error doesn't end the run. It returns the items emitted by f, and the items for which f
@@ -151,9 +153,14 @@ func TryMap[T, Out any](s Stream[T], f func(ctx context.Context, in T, emit Emit
 			return nil
 		}, opt)
 	}
-	p := s.p
-	p.append("map", st, opt, s.step)
+	s.p.append("map", st, opt, s.step)
+	ok, failed := split[T, Out](s.p, st)
+	ok.step.makes = st.key
+	return ok, failed
+}
 
+// split adds the two streams of a step that emits outcomes.
+func split[T, Out any](p *Pipeline, st *step) (Stream[Out], Stream[Failed[T]]) {
 	// Only the results count as needed, see Take
 	ok := p.appendPart("ok", &step{add: func(key string, m *meter, opt ...glow.NodeOpt) error {
 		return addNode(p, key, m, func(ctx context.Context, in outcome[T, Out], emit Emit[Out]) error {

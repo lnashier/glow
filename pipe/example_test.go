@@ -299,6 +299,7 @@ type memoryQueue chan pipe.Delivery[string]
 func (q memoryQueue) publish(item string, attempt int) {
 	q <- pipe.Delivery[string]{
 		Item:    item,
+		ID:      "line-1",
 		Attempt: attempt,
 		Ack: func(context.Context) error {
 			fmt.Println(item, "is done")
@@ -350,4 +351,29 @@ func ExampleConsume() {
 	// database is down
 	// order is stored
 	// order is done
+}
+
+func ExampleDeliveryOf() {
+	queue := make(memoryQueue, 10)
+	queue.publish("a b", 1)
+
+	p := pipe.New()
+	pipe.Consume(p, queue).Take(1).Map(func(_ context.Context, line string, emit pipe.Emit[string]) error {
+		for word := range strings.FieldsSeq(line) {
+			emit(word)
+		}
+		return nil
+	}, pipe.Key("split")).Capture(func(ctx context.Context, word string) error {
+		id, attempt := pipe.DeliveryOf(ctx)
+		fmt.Println(word, id, attempt)
+		return nil
+	})
+
+	if err := p.Run(context.Background()); err != nil {
+		fmt.Println(err)
+	}
+	// Output:
+	// a line-1/split.0 1
+	// b line-1/split.1 1
+	// a b is done
 }

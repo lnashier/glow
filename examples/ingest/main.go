@@ -23,8 +23,6 @@ type Event struct {
 	ID      string `json:"id"`
 	Account string `json:"account"`
 	Units   int    `json:"units"`
-
-	receipt string // needed to delete the message from the queue
 }
 
 // PricedEvent is what is stored in the database.
@@ -81,7 +79,7 @@ func run(addr, draw string) error {
 }
 
 // supervise runs the pipeline until ctx is done. If it fails, for example because the queue is down, it is started again.
-// Events that were in progress are not lost, as the queue delivers them again.
+// Events that were in progress go back to the queue.
 func supervise(ctx context.Context, logger *slog.Logger, p *pipe.Pipeline) {
 	delay := pipe.Exponential(100*time.Millisecond, 10*time.Second)
 	for failures := 1; ; failures++ {
@@ -92,7 +90,7 @@ func supervise(ctx context.Context, logger *slog.Logger, p *pipe.Pipeline) {
 			return
 		}
 		if errors.Is(err, glow.ErrGraceExceeded) {
-			logger.Warn("pipeline was too slow to finish, events in progress stay in the queue")
+			logger.Warn("pipeline was too slow to finish, events in progress went back to the queue")
 			return
 		}
 		if time.Since(begin) > time.Minute {
@@ -116,51 +114,40 @@ func newPipeline(logger *slog.Logger, queue *queue, accounts *accountAPI, db *da
 		glow.Logger(logger),
 	)
 
-	messages := pipe.Read(p, queue.receiveAll, pipe.Key("receive"), pipe.Replicas(2))
-	events, malformed := pipe.TryMap(messages, decode, pipe.Key("decode"))
+	// A message is deleted from the queue once everything made from it is stored or rejected
+	messages := pipe.Consume(p, queue, pipe.Key("receive"), pipe.Replicas(2), pipe.MaxInFlight(500))
+	// A message that makes the service crash would do so forever
+	fresh, exhausted := pipe.MaxDeliveries(messages, 20, pipe.Key("limit"))
+	events, malformed := pipe.TryMap(fresh, decode, pipe.Key("decode"))
 	priced, unpriced := pipe.TryMap(events, accounts.price, pipe.Key("price"),
 		pipe.Replicas(8),
 		pipe.Rate(100, 100*time.Millisecond),
 		pipe.Retry(4, pipe.Exponential(10*time.Millisecond, time.Second)),
 	)
 
-	// Events of an account are stored together. They are deleted from the queue only after that.
+	// Events of an account are stored together
 	batches := pipe.BatchBy(priced, accountOf, 50, 200*time.Millisecond, pipe.Key("batch"), pipe.MaxOpen(100))
-	stored, unstored := pipe.TryMap(batches, store(db), pipe.Key("store"),
+	unstored := pipe.TryCapture(batches, db.insert, pipe.Key("store"),
 		pipe.Replicas(4),
 		pipe.Retry(4, pipe.Exponential(10*time.Millisecond, time.Second)),
 	)
 
-	// Messages that can never be processed are moved away, otherwise the queue would deliver them forever
-	rejected := pipe.MergeAs("rejected",
-		malformed.Map(func(_ context.Context, f pipe.Failed[Message], emit pipe.Emit[Rejected]) error {
-			emit(Rejected{f.Item.Receipt, f.Item.Body, f.Err.Error()})
-			return nil
-		}, pipe.Key("malformed")),
-		unpriced.Map(func(_ context.Context, f pipe.Failed[Event], emit pipe.Emit[Rejected]) error {
-			if !errors.Is(f.Err, errNoAccount) {
-				// Not deleted, so the queue delivers it again
-				logger.Warn("event is not priced", "event", f.Item.ID, "attempts", f.Attempts, "err", f.Err)
-				return nil
-			}
-			emit(Rejected{f.Item.receipt, f.Item.ID, f.Err.Error()})
-			return nil
-		}, pipe.Key("unpriced")),
-	).Map(db.reject, pipe.Key("reject"))
+	// The API or the database may work again later, so the queue delivers these messages again
+	later := pipe.Exponential(100*time.Millisecond, time.Minute)
+	unpriced.Filter(not(hasNoAccount), pipe.Key("price-later")).Redeliver(later, pipe.Key("unpriced"))
+	unstored.Redeliver(later, pipe.Key("unstored"))
 
-	unstored.Capture(func(_ context.Context, f pipe.Failed[pipe.KeyBatch[string, PricedEvent]]) error {
-		logger.Warn("events are not stored", "account", f.Item.Key, "events", len(f.Item.Items), "err", f.Err)
-		return nil
-	}, pipe.Key("unstored"))
-
-	done := pipe.MergeAs("done", stored, rejected)
-	pipe.Batch(done, 10, 100*time.Millisecond, pipe.Key("batch-delete")).
-		Capture(queue.delete, pipe.Key("delete"), pipe.Retry(4, pipe.Exponential(10*time.Millisecond, time.Second)))
+	// These can never be processed, so they are stored with the reason
+	pipe.MergeAs("rejected",
+		exhausted.Map(rejectMessage, pipe.Key("exhausted")),
+		malformed.Map(rejectMessage, pipe.Key("malformed")),
+		unpriced.Filter(hasNoAccount, pipe.Key("no-account")).Map(rejectEvent, pipe.Key("closed")),
+	).Capture(db.reject, pipe.Key("reject"))
 	return p
 }
 
 func decode(_ context.Context, m Message, emit pipe.Emit[Event]) error {
-	e := Event{receipt: m.Receipt}
+	var e Event
 	if err := json.Unmarshal([]byte(m.Body), &e); err != nil {
 		return fmt.Errorf("bad event: %w", err)
 	}
@@ -172,15 +159,20 @@ func accountOf(e PricedEvent) string {
 	return e.Account
 }
 
-// store inserts a batch, and emits receipts of the stored events.
-func store(db *database) func(context.Context, pipe.KeyBatch[string, PricedEvent], pipe.Emit[string]) error {
-	return func(ctx context.Context, b pipe.KeyBatch[string, PricedEvent], emit pipe.Emit[string]) error {
-		if err := db.insert(ctx, b.Items); err != nil {
-			return err
-		}
-		for _, e := range b.Items {
-			emit(e.receipt)
-		}
-		return nil
-	}
+func hasNoAccount(f pipe.Failed[Event]) bool {
+	return errors.Is(f.Err, errNoAccount)
+}
+
+func not[T any](f func(T) bool) func(T) bool {
+	return func(t T) bool { return !f(t) }
+}
+
+func rejectMessage(_ context.Context, f pipe.Failed[Message], emit pipe.Emit[Rejected]) error {
+	emit(Rejected{f.Item.ID, f.Item.Body, f.Err.Error()})
+	return nil
+}
+
+func rejectEvent(_ context.Context, f pipe.Failed[Event], emit pipe.Emit[Rejected]) error {
+	emit(Rejected{f.Item.ID, f.Item.Account, f.Err.Error()})
+	return nil
 }

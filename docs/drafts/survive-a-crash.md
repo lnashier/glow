@@ -1,6 +1,6 @@
 # Plan: survive a crash
 
-Status: approved on 2026-12-27, steps 0 and 1 are built.
+Status: approved on 2026-12-27, steps 0 to 2 are built.
 
 ## Summary
 
@@ -154,7 +154,8 @@ insert, so that repeating it has no effect.
 
 One delivery can become several items, so they can't all have the ID of the delivery: only the first insert would have an
 effect. **Each item a step emits gets its own ID**: that of its input, the key of the step, and its position, such as
-`order-17/split.0` and `order-17/split.1`. It is built only when asked for. Two conditions:
+`order-17/split.0` and `order-17/split.1`. It is built only when asked for. Steps that only pass items on, such as `Filter`, keep
+the ID, and so do failed items. Two conditions:
 
 - A function has to emit the same items in the same order each time. If it can't, use an ID from the data.
 - Set `Key` on the steps before the insert. Default keys contain the position of the step, so they change with the pipeline.
@@ -183,7 +184,7 @@ A prototype built the counters on top of the current `pipe`, outside the reposit
   failures, 60 inputs of 300 items took 184 runs. No item was acknowledged before all of its work was stored.
 - **It looked cheap.** An item passing through three steps took about 10% longer: 2.2 µs instead of 2.0 µs, with 9 allocations
   instead of 4. Measured again with
-  step 1, a pipeline of five steps takes about 25% longer: 3.4 µs instead of 2.8 µs.
+  step 2, a pipeline of five steps takes about 35% longer: 4.5 µs instead of 3.3 µs.
 
 It didn't cover `TryMap`, `Merge`, `Take`, `Redeliver`, IDs, ending a run, or killing the process.
 

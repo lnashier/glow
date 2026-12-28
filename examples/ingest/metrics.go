@@ -17,21 +17,26 @@ func serve(addr string, p *pipe.Pipeline) (*http.Server, error) {
 		stats := p.Stats()
 		for _, m := range []struct {
 			name  string
+			kind  string
 			value func(pipe.StepStats) any
 		}{
-			{"received", func(s pipe.StepStats) any { return s.In }},
-			{"emitted", func(s pipe.StepStats) any { return s.Out }},
-			{"retries", func(s pipe.StepStats) any { return s.Retries }},
-			{"failed", func(s pipe.StepStats) any { return s.Failed }},
-			{"late", func(s pipe.StepStats) any { return s.Late }},
-			{"idle_seconds", func(s pipe.StepStats) any { return s.Idle.Seconds() }},
-			{"busy_seconds", func(s pipe.StepStats) any { return s.Busy.Seconds() }},
-			{"waiting_seconds", func(s pipe.StepStats) any { return s.Waiting.Seconds() }},
-			{"blocked_seconds", func(s pipe.StepStats) any { return s.Blocked.Seconds() }},
+			{"received_total", "counter", func(s pipe.StepStats) any { return s.In }},
+			{"emitted_total", "counter", func(s pipe.StepStats) any { return s.Out }},
+			{"retries_total", "counter", func(s pipe.StepStats) any { return s.Retries }},
+			{"failed_total", "counter", func(s pipe.StepStats) any { return s.Failed }},
+			{"late_total", "counter", func(s pipe.StepStats) any { return s.Late }},
+			{"idle_seconds_total", "counter", func(s pipe.StepStats) any { return s.Idle.Seconds() }},
+			{"busy_seconds_total", "counter", func(s pipe.StepStats) any { return s.Busy.Seconds() }},
+			{"waiting_seconds_total", "counter", func(s pipe.StepStats) any { return s.Waiting.Seconds() }},
+			{"blocked_seconds_total", "counter", func(s pipe.StepStats) any { return s.Blocked.Seconds() }},
+			{"ack_failed_total", "counter", func(s pipe.StepStats) any { return s.AckFailed }},
+			// An age that keeps growing means that an event is stuck
+			{"in_progress", "gauge", func(s pipe.StepStats) any { return s.InProgress }},
+			{"oldest_seconds", "gauge", func(s pipe.StepStats) any { return s.Oldest.Seconds() }},
 		} {
-			fmt.Fprintf(w, "# TYPE ingest_step_%s_total counter\n", m.name)
+			fmt.Fprintf(w, "# TYPE ingest_step_%s %s\n", m.name, m.kind)
 			for _, s := range stats {
-				fmt.Fprintf(w, "ingest_step_%s_total{step=%q} %v\n", m.name, s.Step, m.value(s))
+				fmt.Fprintf(w, "ingest_step_%s{step=%q} %v\n", m.name, s.Step, m.value(s))
 			}
 		}
 	})

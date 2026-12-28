@@ -43,6 +43,7 @@ func (m *mail) Receive(ctx context.Context, emit func(pipe.Delivery[int]) bool) 
 	for i := 1; i <= m.n; i++ {
 		if !emit(pipe.Delivery[int]{
 			Item:    i,
+			ID:      fmt.Sprintf("m%d", i),
 			Attempt: m.attempt,
 			Ack:     func(ctx context.Context) error { return settle(ctx, fmt.Sprintf("ack %d", i)) },
 			Release: func(ctx context.Context, r pipe.Redelivery) error {

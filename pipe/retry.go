@@ -17,7 +17,7 @@ var ErrBadRetry = errors.New("bad retry")
 type Failed[T any] struct {
 	Item     T
 	Err      error
-	Attempts int // number of times the function was called
+	Attempts int // number of times the function was called, or the item was delivered in case of [MaxDeliveries]
 }
 
 // Retry retries a failed call up to n times, waiting delay(1), delay(2) and so on before each retry.

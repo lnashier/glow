@@ -14,7 +14,7 @@ unstored.Redeliver(pipe.Exponential(time.Second, time.Minute)) // not done, deli
 ```
 
 **An item can be processed more than once.** If the process crashes after `insertAll` and before the acknowledgement, the
-message comes again. Make functions safe to repeat, for example by using the ID of the event as the key of the insert.
+message comes again. Make functions safe to repeat, see [below](#handle-repeated-items).
 
 ## When is an item done?
 
@@ -34,6 +34,41 @@ items.
 
 `Collect` and `Count` acknowledge an item when they receive it, and their results are lost in a crash. Don't use them where no
 item may be lost.
+
+## Handle repeated items
+
+Use an ID as the key of an insert, so that repeating it has no effect. If the data has no ID, take the one of the delivery:
+
+```go
+lines.Capture(func(ctx context.Context, l Line) error {
+	id, _ := pipe.DeliveryOf(ctx) // such as order-17/split.0
+	return db.InsertOnce(ctx, id, l)
+})
+```
+
+One message can become several items, so each item made by `Map` or `TryMap` gets an ID of its own: the ID of its input, the key
+of the step, and its position. Other steps pass items on with the ID they have, and so do the streams of failed items.
+
+- **Emit the same items in the same order each time.** If a function can't do that, use an ID from the data.
+- **Set `Key` on the steps that make items.** Default keys change when steps are added, and the IDs with them.
+- **A batch has no ID**, and neither has anything made from it. Put the ID into the items with a `Map` before the batch.
+
+## Set aside items that crash the process
+
+An error can be handled, but an item that crashes the process would be delivered again and crash it again, forever.
+`MaxDeliveries` stops that:
+
+```go
+messages := pipe.Consume(p, queue)
+fresh, exhausted := pipe.MaxDeliveries(messages, 10) // before any step that could crash
+exhausted.Capture(storeRejected)
+```
+
+A message that was delivered more than 10 times goes to the second stream.
+
+- **The source has to count**, by setting `Attempt`. The run ends with `ErrBadMaxDeliveries` otherwise.
+- **A crash counts for every item in progress**, as nobody can know which one has caused it. Don't set the number too low, and
+  store the items that were set aside, so that you can publish the healthy ones again.
 
 ## Write a source
 
@@ -78,10 +113,16 @@ func (q *Queue) Receive(ctx context.Context, emit func(pipe.Delivery[Message]) b
 `MaxInFlight(n)` limits how many items are in progress, 1000 by default. Set it lower if items are large, or if the queue
 allows fewer.
 
+## Watch the items in progress
+
+`Stats` reports two more values for `Consume`: `InProgress`, the number of items that are not acknowledged or released yet, and
+`Oldest`, for how long the oldest of them has been in progress. If `Oldest` keeps growing, something is stuck: a function that
+never returns, or a call of `Ack`. If `InProgress` stays at `MaxInFlight`, the limit slows the pipeline down.
+
 ## Design notes
 
 - **`Consume` is a step of its own, not an option of `Read`**, because its function needs a way to be told. The name also shows
   which pipelines are safe in a crash.
 - **We don't promise that an item is processed exactly once.** No library can do that for calls to other systems.
-- **It costs about 0.7 µs per item** in a pipeline of five steps, measured on an Apple M1 Max. Pipelines that use `Read` don't
+- **It costs about 1.2 µs per item** in a pipeline of five steps, measured on an Apple M1 Max. Pipelines that use `Read` don't
   count anything.
