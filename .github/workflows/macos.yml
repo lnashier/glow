@@ -1,0 +1,33 @@
+name: macOS
+
+# Not a part of CI, because GitHub often has no free macOS machine, and a run that waits too long is cancelled.
+on:
+  schedule:
+    - cron: "17 5 * * *" # once a day, not on the hour, when GitHub is busy
+  workflow_dispatch: # start it by hand on the Actions page
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test and queues on disk
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - name: Test everything
+        run: go test -race ./...
+      # The next steps run even if one before them has failed, to see everything at once
+      - name: Kill processes that use a queue
+        if: ${{ !cancelled() }}
+        run: go test ./pipe/diskqueue -run TestKill -kills 1000 -v
+      - name: Kill processes that share a queue
+        if: ${{ !cancelled() }}
+        run: go test ./internal/queueserver -run TestKillProcesses -kills 100 -v
+      - name: Random crashes
+        if: ${{ !cancelled() }}
+        run: go test ./pipe/diskqueue -run xxx -fuzz FuzzRandomCrash -fuzztime 30s
