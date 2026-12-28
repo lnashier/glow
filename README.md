@@ -31,7 +31,8 @@ err := p.Run(ctx)
   nothing. Several machines can share the work.
 - **Work that branches.** Send the same data to several steps, merge the results, and let the compiler check that the types
   fit.
-- **Finding the slow part.** Every step reports how long it was busy, waiting, blocked or idle.
+- **Finding the slow part.** Every step reports how long it was busy, waiting, blocked or idle, and a
+  [live page](docs/dashboard.md) shows it.
 
 Glow is not a good fit for:
 
@@ -246,6 +247,19 @@ for _, s := range p.Stats() {
 ```
 
 A step that is mostly busy or waiting is the slow one. See the [metrics guide](docs/metrics.md).
+
+### Watch it live
+
+Package `dashboard` shows the running pipeline on a web page, with the speed of each step, what fails, and which step is the
+slowest. It takes one line, and there is nothing to install:
+
+```go
+mux.Handle("/pipeline/", http.StripPrefix("/pipeline", dashboard.Handler("orders", p)))
+```
+
+![The dashboard of the ingest example](docs/images/dashboard.jpg)
+
+There is no access control, so serve it on an internal address. See the [dashboard guide](docs/dashboard.md).
 
 ### Test
 

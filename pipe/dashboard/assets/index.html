@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="dashboard.css">
+</head>
+<body>
+<header>
+  <h1 id="name">Pipeline</h1>
+  <p id="state" role="status"><span class="dot"></span><span id="state-text">Connecting…</span></p>
+</header>
+
+<section class="tiles" aria-label="Summary">
+  <div class="tile wide"><h2>Slowest step</h2><p id="slowest" class="value">–</p><p id="slowest-why" class="note">&nbsp;</p></div>
+  <div class="tile"><h2>Read per second</h2><p id="read" class="value">–</p><p id="read-total" class="note">&nbsp;</p></div>
+  <div class="tile" id="failed-tile"><h2>Failed</h2><p id="failed" class="value">–</p><p id="failed-note" class="note">&nbsp;</p></div>
+  <div class="tile" id="flight-tile" hidden><h2>In progress</h2><p id="flight" class="value">–</p><p id="flight-note" class="note">&nbsp;</p></div>
+</section>
+
+<section aria-labelledby="graph-title">
+  <div class="bar-title">
+    <h2 id="graph-title">Steps</h2>
+    <ul class="legend">
+      <li><i class="busy"></i>Busy</li>
+      <li><i class="waiting"></i>Waiting for a limit or a retry</li>
+      <li><i class="blocked"></i>Blocked by the next step</li>
+      <li><i class="idle"></i>Idle</li>
+    </ul>
+  </div>
+  <div id="scroll"><div id="graph"><svg id="lines" aria-hidden="true"></svg></div></div>
+</section>
+
+<section aria-labelledby="table-title">
+  <h2 id="table-title">All numbers</h2>
+  <div class="table"><table>
+    <thead><tr>
+      <th>Step</th><th class="n">Replicas</th><th class="n">In/s</th><th class="n">Out/s</th><th class="n">In</th><th class="n">Out</th>
+      <th class="n">Busy</th><th class="n">Waiting</th><th class="n">Blocked</th><th class="n">Idle</th>
+      <th class="n">Retries</th><th class="n">Failed</th><th class="n">Late</th><th class="n">Ack failed</th><th class="n">Limiter failed</th>
+      <th class="n">In progress</th><th class="n">Oldest</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+  <p class="note">Rates and shares of time cover the last 10 seconds. The other numbers count from the start of the process.</p>
+</section>
+<div id="tip" role="tooltip" hidden></div>
+<noscript>This page needs JavaScript.</noscript>
+<script src="dashboard.js"></script>
+</body>
+</html>

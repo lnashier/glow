@@ -12,6 +12,7 @@ how to use [pipe](https://pkg.go.dev/github.com/lnashier/glow/pipe) in a program
   Events that still can't be priced or stored go back to the queue, to be delivered again later. Events that can never be
   processed, or were delivered too many times, are stored with the reason.
 - **Shutdown.** `Ctrl+C` stops reading from the queue, and lets events in progress finish.
+- **Dashboard.** A web page shows the running pipeline, see the [guide](../../docs/dashboard.md).
 - **Metrics.** What each step does is served in the format of Prometheus, see [metrics](../../docs/metrics.md).
 
 The queue, the API and the database are kept in memory, so there is nothing to install. They fail now and then, and the queue
@@ -21,6 +22,8 @@ queue. The [PostgreSQL example](../postgres/README.md) uses a real database, als
 ```shell
 go run . -addr localhost:8080
 ```
+
+Open http://localhost:8080/pipeline/ to watch it, or read the metrics:
 
 ```shell
 curl localhost:8080/metrics

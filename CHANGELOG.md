@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.6.0 (unreleased)
+
+### Added
+
+- Package `dashboard` shows a pipeline on a web page while it runs: how the steps are connected, how fast they are, what fails, and
+  which step is the slowest. See [the guide](docs/dashboard.md).
+- `Pipeline.Edges` returns how the steps are connected.
+
 ## v0.5.0 (2026-12-28)
 
 This release is about services that run all the time. A pipeline can read from a queue without losing an item in a crash, share

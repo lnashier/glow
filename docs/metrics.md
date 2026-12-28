@@ -49,6 +49,8 @@ Items waiting in a `Buffer` count as `Out` of the previous step, but not yet as 
 
 `Read` is the exception. Its function also waits for the input, such as a queue, and that time counts as `Busy`.
 
+To see all of this on a web page while the pipeline runs, use the [dashboard](dashboard.md).
+
 ## Export the values
 
 Values never go down, and carry over from run to run, so they map directly to counters in Prometheus and similar systems.

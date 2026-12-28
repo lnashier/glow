@@ -96,8 +96,9 @@ type step struct {
 	key       string
 	replicas  int
 	upstream  []*step
-	consumers int  // number of steps using the data of this step
-	terminal  bool // set if the step doesn't send data
+	behind    *step // the step that publishes to the queue that this one receives from, only for Through
+	consumers int   // number of steps using the data of this step
+	terminal  bool  // set if the step doesn't send data
 
 	sink     bool // set if the step has work to do even if its data is not needed
 	optional bool // set if the upstream step can stop even if this one still needs data
@@ -288,6 +289,40 @@ func (p *Pipeline) Draw(name string) error {
 // There are none until the pipeline is run or drawn. Use [Pipeline.Stats] for metrics of the steps.
 func (p *Pipeline) Links() []*glow.Link {
 	return p.net.Links()
+}
+
+// Edge connects two steps of a pipeline, see [Pipeline.Edges].
+type Edge struct {
+	From, To string // keys of the steps
+	Failed   bool   // it carries the items that were set aside, for example by [TryMap]
+	Queue    bool   // the items go through the queue of a [Through]
+}
+
+// Edges returns how the steps are connected, for example to draw them together with [Pipeline.Stats].
+// It is safe to call at any time.
+func (p *Pipeline) Edges() []Edge {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	var all []Edge
+	for _, s := range p.steps {
+		if s.part {
+			continue
+		}
+		if s.behind != nil {
+			all = append(all, Edge{From: s.behind.key, To: s.key, Queue: true})
+		}
+		for _, up := range s.upstream {
+			e := Edge{From: up.key, To: s.key}
+			if up.part {
+				e.From, e.Failed = up.upstream[0].key, up.optional
+			}
+			if !slices.Contains(all, e) { // Merge can get a stream more than once
+				all = append(all, e)
+			}
+		}
+	}
+	return all
 }
 
 // append adds a step that reads from the upstream steps.

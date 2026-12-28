@@ -166,6 +166,7 @@ func Through[T any](s Stream[T], queue Queue, codec Codec[T], opt ...StepOpt) (S
 		receive = append(receive, Part(st.partName))
 	}
 	received := consume[Message](s.p, queue, receive)
+	received.step.behind = st
 	return decode(received, codec, []StepOpt{Key(st.key + "-decode"), Replicas(max(1, st.replicas))})
 }
 

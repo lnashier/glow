@@ -60,7 +60,7 @@ func run(addr, draw string) error {
 		return err
 	}
 	defer server.Close()
-	logger.Info("service is up", "metrics", "http://"+server.Addr+"/metrics")
+	logger.Info("service is up", "dashboard", "http://"+server.Addr+"/pipeline/", "metrics", "http://"+server.Addr+"/metrics")
 
 	published := make(chan struct{})
 	go func() {

@@ -7,11 +7,13 @@ import (
 	"time"
 
 	"github.com/lnashier/glow/pipe"
+	"github.com/lnashier/glow/pipe/dashboard"
 )
 
-// serve starts a server with metrics in the text format of Prometheus.
+// serve starts a server with a page that shows the pipeline, and metrics in the text format of Prometheus.
 func serve(addr string, p *pipe.Pipeline) (*http.Server, error) {
 	mux := http.NewServeMux()
+	mux.Handle("/pipeline/", http.StripPrefix("/pipeline", dashboard.Handler("ingest", p)))
 	mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		stats := p.Stats()
