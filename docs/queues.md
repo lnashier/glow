@@ -124,12 +124,12 @@ If the process crashes, nobody extends the lease, and the message is delivered a
 
 ```go
 func (h *held) ack(ctx context.Context) error {
-	h.letGo() // stops extending the lease
+	defer h.letGo() // stops extending the lease, but not earlier, as Delete can take longer than the lease
 	return h.service.Delete(ctx, h.lease.Receipt)
 }
 
 func (h *held) release(ctx context.Context, r pipe.Redelivery) error {
-	h.letGo()
+	h.letGo() // earlier here, so that the last call of Extend doesn't undo this one
 	return h.service.Extend(ctx, h.lease.Receipt, r.After)
 }
 ```
@@ -150,12 +150,43 @@ func TestAdapter(t *testing.T) {
 Package `queuetest` checks everything above that can be checked from outside, also with a pipeline that fails and stops again
 and again. Each test needs an empty queue. Use a timeout of at least a few seconds for messages in progress.
 
+### Keep keys together
+
+This is optional. `Message.Key` groups messages that belong together, such as the ones of a customer. If your queue can keep a group
+in one process at a time, tell so with one more method, and it can be used with
+[`PartitionBy`](shared-queue.md#keep-items-with-the-same-key-together):
+
+```go
+func (a *Adapter) KeepsKeys() bool { return true }
+```
+
+- **While a message with a key is in progress in one process, no other process may get one with that key.** Partitions of a log and
+  message groups of a hosted queue work like that. Use the key to choose the partition or the group.
+- One value of your type stands for one process, no matter how many times its `Receive` is called.
+- Messages with an empty key don't belong together.
+- Return false if it depends on the configuration, and the queue is not set up for it. The method is called while the pipeline is
+  built, so it should not need a connection.
+- When a process crashes, its keys have to become free, together with its messages.
+
+Test it too. Each call of the inner function connects as another process:
+
+```go
+func TestKeys(t *testing.T) {
+	queuetest.RunKeyed(t, func(t *testing.T) func() pipe.KeyedQueue {
+		name := newEmptyQueue(t)
+		return func() pipe.KeyedQueue { return connect(name) }
+	})
+}
+```
+
+`memqueue` and `diskqueue` keep keys together as well, because they work only inside one process.
+
 ### Other kinds of queues
 
 - **A queue that acknowledges a position, not a message**, such as a partition of a log. Remember which messages are done, and
   move the position only up to the first one that isn't. To release a message, keep it in the adapter and emit it again.
 - **A database table.** Mark a row with the time until which it is leased, in the same statement that selects it, so that two
-  processes can't get the same one. Deleting the row is `Ack`.
+  processes can't get the same one. Deleting the row is `Ack`. The [PostgreSQL example](../examples/postgres/README.md) does that.
 - **A queue that deletes a message when it is delivered.** It can't be used without losing messages in a crash.
 
 ## Keep messages on the local disk

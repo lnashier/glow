@@ -23,13 +23,15 @@ import (
 	"github.com/lnashier/glow/pipe/diskqueue"
 )
 
-var kills = flag.Int("kills", 30, "how many processes TestKillProcesses kills")
+var kills = flag.Int("kills", 30, "how many processes each test kills")
 
 // The test runs itself as other processes.
 const (
-	childMode = "QUEUESERVER_TEST_CHILD"
-	childAddr = "QUEUESERVER_TEST_ADDR"
-	childDir  = "QUEUESERVER_TEST_DIR"
+	childMode  = "QUEUESERVER_TEST_CHILD"
+	childAddr  = "QUEUESERVER_TEST_ADDR"
+	childDir   = "QUEUESERVER_TEST_DIR"
+	childGuard = "QUEUESERVER_TEST_GUARD"
+	childID    = "QUEUESERVER_TEST_ID"
 
 	testLease = time.Second
 )
@@ -43,6 +45,8 @@ func TestMain(m *testing.M) {
 		err = runServer(os.Getenv(childAddr), os.Getenv(childDir))
 	case "worker":
 		err = runWorker(os.Getenv(childAddr))
+	case "keyed":
+		err = runKeyedWorker(os.Getenv(childAddr), os.Getenv(childGuard), os.Getenv(childID))
 	case "caller":
 		if err = runCaller(os.Getenv(childAddr)); err == nil {
 			os.Exit(0)
@@ -122,10 +126,11 @@ func (o *output) String() string {
 	return o.all.String()
 }
 
-func startProcess(t *testing.T, mode, addr, dir string) *process {
+func startProcess(t *testing.T, mode, addr, dir string, env ...string) *process {
 	t.Helper()
 	p := &process{exec.Command(os.Args[0]), &output{}}
 	p.Env = append(os.Environ(), childMode+"="+mode, childAddr+"="+addr, childDir+"="+dir)
+	p.Env = append(p.Env, env...)
 	p.Stdout, p.Stderr = p.out, p.out
 	if err := p.Start(); err != nil {
 		t.Fatal(err)

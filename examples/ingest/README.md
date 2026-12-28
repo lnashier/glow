@@ -16,7 +16,7 @@ how to use [pipe](https://pkg.go.dev/github.com/lnashier/glow/pipe) in a program
 
 The queue, the API and the database are kept in memory, so there is nothing to install. They fail now and then, and the queue
 is down for a moment after one second. At the end, the example checks that every event is stored, rejected, or still in the
-queue.
+queue. The [PostgreSQL example](../postgres/README.md) uses a real database, also for the queue.
 
 ```shell
 go run . -addr localhost:8080

@@ -109,6 +109,8 @@ type step struct {
 	publishes   bool  // set if the step is the first one of Through
 	headersSet  bool
 	headers     func(context.Context) map[string]string // for messages published by Through
+	partitioned bool
+	partition   any // func(T) string, sets the key of messages published by Through
 	inFlightSet bool
 	inFlight    int
 	intake      atomic.Pointer[intake] // of the current run
@@ -292,6 +294,9 @@ func (p *Pipeline) append(kind string, s *step, opt []StepOpt, upstream ...*step
 	}
 	if s.headersSet && (!s.publishes || s.headers == nil) {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w: a function is needed, and only for Through", s.key, ErrBadHeaders))
+	}
+	if s.partitioned && !s.publishes {
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: it is only for Through", s.key, ErrBadPartition))
 	}
 	if s.partSet && (s.partName == "" || len(upstream) > 0 && !s.publishes) {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w: a name is needed, and only for Read, Consume and Through", s.key, ErrBadPart))

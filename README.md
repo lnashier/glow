@@ -181,7 +181,8 @@ a database, [bring your own](docs/queues.md): it takes two methods, and there ar
 
 One pipeline can also be spread over several machines: `Through` cuts it into parts, and `RunParts` runs some of them. With
 `Versions`, old and new versions of a program can share a queue, and `HeadersOf` helps to follow an item from one program to
-the next. See how to [run on several machines](docs/shared-queue.md).
+the next. `PartitionBy` keeps items that belong together on one machine. See how to
+[run on several machines](docs/shared-queue.md).
 
 An item can be processed more than once. See the [guide to acknowledgements](docs/acknowledgements.md).
 

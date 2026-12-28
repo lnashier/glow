@@ -19,7 +19,8 @@ not enough to do. What is different from a single process:
 
 - **Limits are for each process.** With `Rate(50, time.Second)`, ten copies make up to 500 calls per second. Divide the limit by the
   largest number of copies, or [share a limit](rate-limiting.md#share-a-limit-between-processes).
-- **Batches are smaller.** Items of one customer go to different copies, so `BatchBy` has fewer items for each key.
+- **Batches are smaller.** Items of one customer go to different copies, so `BatchBy` has fewer items for each key. You can
+  [keep them together](#keep-items-with-the-same-key-together).
 - **There is no order** between items in different processes.
 - **Slow work needs a low `MaxInFlight`.** A process takes up to 1000 messages by default. If each one takes a minute, the first copy
   keeps them all while the others have nothing to do. A good start is twice the number of replicas of the slow step.
@@ -101,6 +102,33 @@ that none is forgotten.
 In a test, use `memqueue` and `Run`, and the whole pipeline runs in one process without a server. The
 [parts example](../examples/parts/README.md) runs a pipeline both ways and compares the results.
 
+## Keep items with the same key together
+
+Normally, the orders of one customer go to any process. That makes small batches, and two processes can change the same customer at
+the same time. `PartitionBy` keeps items with the same key in one process at a time:
+
+```go
+saved, unreadable := pipe.Through(orders, queue, codec, pipe.PartitionBy(customerOf))
+batches := pipe.BatchBy(saved, customerOf, 100, time.Second)
+```
+
+It only puts the key into the message, and the queue does the rest. So the queue has to be a `KeyedQueue`, and `Run` returns an error
+if it isn't. See how to [add that to your queue](queues.md#keep-keys-together). To publish such messages from your own function, set
+`Key` of the message.
+
+- **A key can move.** It stays with a process while that one has a message with the key in progress. After that, or after a crash, it
+  can go to another one.
+- **There is no order.** An item that is delivered again comes after later ones of the same key. If you need an order, put a number
+  into the data.
+- **It is not a lock.** A process that was cut off from the queue for longer than its timeout can still be working when the key has
+  moved. Go on to make changes safe to repeat.
+- **It is for one process, not one function.** With `Replicas`, several calls can work on the same key. `BatchBy` without `Replicas`
+  brings its items together again.
+- **A key with a lot of items stays with one process**, and the others can't help with it.
+- **The queue decides how many messages of a key it hands out at once.** If that is only one, `BatchBy` waits in vain for more.
+
+The [PostgreSQL example](../examples/postgres/README.md) makes about half as many batches this way.
+
 ## Stop and deploy
 
 - **Stop gracefully.** With `StopOnDone` and `StopGracetime`, a process finishes what it has begun. What is left goes back to the queue
@@ -160,3 +188,5 @@ Names that start with `glow-` are reserved.
 One of our tests runs three workers on two queues, and kills them and the server again and again. Every item has to be stored in
 the end. Some are stored more than once, and that is expected: see how to
 [handle repeated items](acknowledgements.md#handle-repeated-items).
+
+Another test does the same with `PartitionBy`, and checks that no key is ever in two processes at the same time.

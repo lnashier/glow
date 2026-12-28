@@ -40,7 +40,7 @@ type Message struct {
 	// ID identifies the item, and is the ID of its [Delivery]. If it is empty, the queue sets one that is never used again, not
 	// even after a restart. Messages with the same ID are copies. A queue doesn't have to remove them.
 	ID      string
-	Key     string            // groups messages that belong together, optional
+	Key     string            // groups messages that belong together, optional, see [KeyedQueue]
 	Headers map[string]string // anything else, such as a trace, optional. Names that start with glow- are reserved
 	Body    []byte
 }
@@ -115,7 +115,7 @@ func decode[T any](s Stream[Message], codec Codec[T], opt []StepOpt) (Stream[T],
 // The run doesn't end by itself, because more messages could come. When it is stopped, messages that are not processed yet stay
 // in the queue for the next run. [Stream.Collect] and [Stream.Count] cover only the current run.
 //
-// Each Through needs a queue of its own. If the queue is full, Through waits. When the run is stopped meanwhile, items that come
+// Each Through needs a queue of its own. Use [PartitionBy] to keep items that belong together in one process. If the queue is full, Through waits. When the run is stopped meanwhile, items that come
 // from [Consume] go back to their source. Other errors of [Queue.Publish] end the run, unless
 // [Retry] is used.
 //
@@ -123,18 +123,23 @@ func decode[T any](s Stream[Message], codec Codec[T], opt []StepOpt) (Stream[T],
 // [AckTimeout] and [Part] are for the one that receives messages, and [Replicas] is for the ones that publish and decode. The [Key] of the others is the key of the first one with -receive and -decode at the end.
 func Through[T any](s Stream[T], queue Queue, codec Codec[T], opt ...StepOpt) (Stream[T], Stream[Failed[Message]]) {
 	st := &step{callable: true, terminal: true, publishes: true, inFlight: defaultInFlight}
+	var partition func(T) string
 	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
 		if queue == nil || codec == nil {
 			return glow.ErrNodeFunctionMissing
 		}
 		opt = append(opt, glow.Key(key), glow.StreamFunc(func(ctx context.Context, in <-chan any, _ func(any)) error {
-			p := &publisher[T]{step: st, meter: m, queue: queue, codec: codec}
+			p := &publisher[T]{step: st, meter: m, queue: queue, codec: codec, partition: partition}
 			return p.run(ctx, in)
 		}))
 		_, err := s.p.net.AddNode(opt...)
 		return err
 	}
 	s.p.append("through", st, opt, s.step)
+	var err error
+	if partition, err = partitioner[T](st, queue); err != nil {
+		s.p.reject(st, err)
+	}
 
 	receive := []StepOpt{Key(st.key + "-receive"), MaxInFlight(st.inFlight)}
 	if st.ackTimeoutSet {
@@ -161,6 +166,8 @@ type publisher[T any] struct {
 	meter *meter
 	queue Queue
 	codec Codec[T]
+
+	partition func(T) string // nil if messages have no key
 }
 
 // letter is an item to publish.
@@ -244,6 +251,9 @@ func (p *publisher[T]) pack(ctx context.Context, data any) (letter, error) {
 		}
 	}
 	l.message = m
+	if p.partition != nil {
+		l.message.Key = p.partition(item)
+	}
 	if l.message.ID == "" {
 		// Set it here and not in the queue, so that it stays the same if the message is published again
 		l.message.ID = rand.Text()

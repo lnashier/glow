@@ -29,6 +29,13 @@ func TestClient(t *testing.T) {
 	queuetest.Run(t, func(t *testing.T) pipe.Queue { return start(t, memqueue.New(), 2*time.Second) })
 }
 
+func TestKeyedClients(t *testing.T) {
+	queuetest.RunKeyed(t, func(t *testing.T) func() pipe.KeyedQueue {
+		c := start(t, memqueue.New(), 5*time.Second)
+		return func() pipe.KeyedQueue { return NewClient(c.url, c.lease) }
+	})
+}
+
 func TestFull(t *testing.T) {
 	c := start(t, memqueue.New(memqueue.MaxMessages(1)), time.Second)
 	if err := c.Publish(context.Background(), pipe.Message{}, pipe.Message{}); !errors.Is(err, pipe.ErrQueueFull) {
@@ -47,7 +54,7 @@ func TestLease(t *testing.T) {
 	var leases []leased
 	for len(leases) < 2 {
 		var more []leased
-		if err := c.call(context.Background(), "lease", nil, &more); err != nil {
+		if err := c.call(context.Background(), "lease", request{c.id}, &more); err != nil {
 			t.Fatal(err)
 		}
 		leases = append(leases, more...)

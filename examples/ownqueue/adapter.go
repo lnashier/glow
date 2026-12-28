@@ -96,7 +96,7 @@ func (a *Adapter) hold(l Lease) *held {
 }
 
 func (h *held) ack(ctx context.Context) error {
-	h.letGo()
+	defer h.letGo() // not earlier, as Delete can take longer than the lease
 	return h.service.Delete(ctx, h.lease.Receipt)
 }
 

@@ -33,6 +33,9 @@
 - `Pipeline.RunParts` runs only some parts of a pipeline, so that one pipeline can be spread over several machines.
 - `pipe.RateLimiter` limits calls with a limiter that you bring, for example one that several machines share. Package `limitertest` has
   tests for it.
+- `pipe.PartitionBy` keeps items with the same key in one process at a time, for full batches and to work on a customer in one place
+  only. The queue has to be a `KeyedQueue`, and `queuetest.RunKeyed` has tests for that.
+- An example that uses PostgreSQL for its queues and its data, with a queue in a table that you can copy.
 - `pipe.Versions` lets old and new versions of a program share a queue. `HeadersOf` and `Headers` carry data such as a trace
   from one queue to the next, and `NewMessage` makes a message to publish from your own function.
 - `pipe.Batch` groups items by count and time. `pipe.BatchBy` does the same for each key.

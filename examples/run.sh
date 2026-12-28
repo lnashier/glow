@@ -6,6 +6,8 @@
 # Usage:
 #   examples/run.sh             run all the examples
 #   examples/run.sh <dir>...    run the given examples
+#
+# Examples that need a database are skipped unless DATABASE_URL is set.
 
 set -u
 
@@ -15,6 +17,12 @@ limit=30   # seconds for an example to finish
 run() {
 	local dir=$1 tmp pid code=0 begin next now result=ok
 	tmp=$(mktemp -d)
+
+	if [[ -f $dir/compose.yaml && -z ${DATABASE_URL-} ]]; then
+		echo "skip  $dir: needs a database, see its README.md"
+		rm -rf "$tmp"
+		return
+	fi
 
 	if ! (cd "$dir" && go vet . && go build -o "$tmp/example" .) >"$tmp/log" 2>&1; then
 		result="build failed"

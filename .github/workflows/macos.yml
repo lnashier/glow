@@ -27,7 +27,7 @@ jobs:
         run: go test ./pipe/diskqueue -run TestKill -kills 1000 -v
       - name: Kill processes that share a queue
         if: ${{ !cancelled() }}
-        run: go test ./internal/queueserver -run TestKillProcesses -kills 100 -v
+        run: go test ./internal/queueserver -run TestKill -kills 100 -v
       - name: Random crashes
         if: ${{ !cancelled() }}
         run: go test ./pipe/diskqueue -run xxx -fuzz FuzzRandomCrash -fuzztime 30s

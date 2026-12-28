@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -17,11 +18,12 @@ import (
 
 const (
 	maxLeases = 10                     // messages for one request
+	maxParked = 1000                   // messages that wait for their key
 	pollWait  = 500 * time.Millisecond // how long a request waits for the first message
 )
 
 // Server is a handler for one queue. A message is leased to a client for a while, and delivered again unless the client extends
-// the lease, or tells what has become of the message.
+// the lease, or tells what has become of the message. While a client has a message with a key, the others get none with that key.
 type Server struct {
 	queue pipe.Queue
 	lease time.Duration
@@ -32,6 +34,9 @@ type Server struct {
 
 	mu     sync.Mutex
 	leases map[string]*lease
+	owners map[string]*owner             // of the keys in progress
+	parked []pipe.Delivery[pipe.Message] // these can't be leased to the client that was there, because of their key
+	freed  chan struct{}                 // closed when a key has no owner anymore
 	closed bool
 }
 
@@ -40,12 +45,21 @@ type lease struct {
 	expire   *time.Timer
 }
 
+// owner is the client that has all the messages with a key.
+type owner struct {
+	client string
+	leases int
+}
+
 // These are the bodies of requests and responses.
 type (
 	leased struct {
 		Receipt string
 		Attempt int
 		Message pipe.Message
+	}
+	request struct {
+		Client string
 	}
 	settlement struct {
 		Receipt   string
@@ -65,6 +79,8 @@ func New(queue pipe.Queue, d time.Duration) *Server {
 		stop:   cancel,
 		done:   make(chan error, 1),
 		leases: make(map[string]*lease),
+		owners: make(map[string]*owner),
+		freed:  make(chan struct{}),
 	}
 	s.mux.HandleFunc("POST /publish", s.publish)
 	s.mux.HandleFunc("POST /lease", s.take)
@@ -95,12 +111,15 @@ func (s *Server) Close() error {
 	err := <-s.done
 	s.mu.Lock()
 	s.closed = true
-	all := s.leases
-	s.leases = nil
+	all, parked := s.leases, s.parked
+	s.leases, s.parked = nil, nil
 	s.mu.Unlock()
 	for _, l := range all {
 		l.expire.Stop()
 		err = errors.Join(err, l.delivery.Release(context.Background(), pipe.Redelivery{Uncounted: true}))
+	}
+	for _, d := range parked {
+		err = errors.Join(err, d.Release(context.Background(), pipe.Redelivery{Uncounted: true}))
 	}
 	return err
 }
@@ -121,21 +140,31 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 
 // take leases messages to the client.
 func (s *Server) take(w http.ResponseWriter, r *http.Request) {
+	var b request
+	if !read(w, r, &b) {
+		return
+	}
 	all := []leased{}
 	timeout := time.NewTimer(pollWait)
 	defer timeout.Stop()
-	select {
-	case d := <-s.out:
-		all = s.add(all, d)
-	case <-timeout.C:
-	case <-r.Context().Done():
-	}
-	// Take others that are there already
-	for more := len(all) > 0; more && len(all) < maxLeases; {
+	for more := true; more && len(all) < maxLeases; {
+		l, out, freed := s.unpark(b.Client)
+		if l != nil {
+			all = append(all, *l)
+			continue
+		}
+		if len(all) > 0 {
+			timeout.Reset(time.Millisecond) // take others that are there already
+		}
 		select {
-		case d := <-s.out:
-			all = s.add(all, d)
-		case <-time.After(time.Millisecond):
+		case d := <-out:
+			if l := s.add(b.Client, d); l != nil {
+				all = append(all, *l)
+			}
+		case <-freed:
+		case <-timeout.C:
+			more = false
+		case <-r.Context().Done():
 			more = false
 		}
 	}
@@ -151,20 +180,71 @@ func (s *Server) take(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(all)
 }
 
-func (s *Server) add(all []leased, d pipe.Delivery[pipe.Message]) []leased {
-	receipt := rand.Text()
+// unpark leases a parked message to the client. If there is none, it returns where to wait for messages.
+func (s *Server) unpark(client string) (*leased, <-chan pipe.Delivery[pipe.Message], <-chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, d := range s.parked {
+		if s.mayHave(client, d.Item.Key) {
+			s.parked = slices.Delete(s.parked, i, i+1)
+			return s.lend(client, d), nil, nil
+		}
+	}
+	if len(s.parked) >= maxParked {
+		return nil, nil, s.freed
+	}
+	return nil, s.out, s.freed
+}
+
+// add leases a message to the client. It parks the message and returns nil if another client has the key.
+func (s *Server) add(client string, d pipe.Delivery[pipe.Message]) *leased {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		_ = d.Release(context.Background(), pipe.Redelivery{Uncounted: true})
-		return all
+		return nil
 	}
+	if !s.mayHave(client, d.Item.Key) {
+		s.parked = append(s.parked, d)
+		return nil
+	}
+	return s.lend(client, d)
+}
+
+// lend starts a lease. The caller must hold the lock.
+func (s *Server) lend(client string, d pipe.Delivery[pipe.Message]) *leased {
+	if key := d.Item.Key; key != "" {
+		if s.owners[key] == nil {
+			s.owners[key] = &owner{client: client}
+		}
+		s.owners[key].leases++
+	}
+	receipt := rand.Text()
 	s.leases[receipt] = &lease{d, time.AfterFunc(s.lease, func() {
 		s.settle(receipt, func(d pipe.Delivery[pipe.Message]) error {
 			return d.Release(context.Background(), pipe.Redelivery{})
 		})
 	})}
-	return append(all, leased{receipt, d.Attempt, d.Item})
+	return &leased{receipt, d.Attempt, d.Item}
+}
+
+// mayHave reports whether the client can get a message with the key. The caller must hold the lock.
+func (s *Server) mayHave(client, key string) bool {
+	o := s.owners[key]
+	return o == nil || o.client == client
+}
+
+// disown ends one lease of the key. The caller must hold the lock.
+func (s *Server) disown(key string) {
+	o := s.owners[key]
+	if o == nil {
+		return
+	}
+	if o.leases--; o.leases == 0 {
+		delete(s.owners, key)
+		close(s.freed)
+		s.freed = make(chan struct{})
+	}
 }
 
 var errNoLease = errors.New("lease has ended")
@@ -174,6 +254,9 @@ func (s *Server) settle(receipt string, f func(pipe.Delivery[pipe.Message]) erro
 	s.mu.Lock()
 	l, ok := s.leases[receipt]
 	delete(s.leases, receipt)
+	if ok {
+		s.disown(l.delivery.Item.Key)
+	}
 	s.mu.Unlock()
 	if !ok {
 		return errNoLease

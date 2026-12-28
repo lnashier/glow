@@ -25,7 +25,7 @@ type Queue struct {
 	wake   chan struct{} // closed when there is something in ready
 }
 
-var _ pipe.Queue = (*Queue)(nil)
+var _ pipe.KeyedQueue = (*Queue)(nil)
 
 type entry struct {
 	message  pipe.Message
@@ -106,6 +106,11 @@ func (q *Queue) Receive(ctx context.Context, emit func(pipe.Delivery[pipe.Messag
 			return nil
 		}
 	}
+}
+
+// KeepsKeys returns true. All the messages are in one process, so the ones with the same key are too. See [pipe.KeyedQueue].
+func (q *Queue) KeepsKeys() bool {
+	return true
 }
 
 // Len returns the number of messages in the queue, including the ones in progress.

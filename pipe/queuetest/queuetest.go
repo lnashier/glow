@@ -9,6 +9,8 @@
 //			return q
 //		})
 //	}
+//
+// If the queue is a [pipe.KeyedQueue], call [RunKeyed] too.
 package queuetest
 
 import (

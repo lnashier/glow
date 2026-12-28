@@ -69,7 +69,7 @@ jobs:
         run: go test ./pipe/diskqueue -run TestKill -kills 1000 -v
       - name: Kill processes that share a queue
         if: ${{ !cancelled() }}
-        run: go test ./internal/queueserver -run TestKillProcesses -kills 100 -v
+        run: go test ./internal/queueserver -run TestKill -kills 100 -v
       - name: Random crashes
         if: ${{ !cancelled() }}
         run: go test ./pipe/diskqueue -run xxx -fuzz FuzzRandomCrash -fuzztime 30s
@@ -92,6 +92,16 @@ jobs:
     name: Examples
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: glow
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres -h 127.0.0.1" --health-interval 1s --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres:glow@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -102,3 +112,5 @@ jobs:
         run: ./examples/run.sh
       - name: Test the queue adapter
         run: cd examples/ownqueue && go test -race ./...
+      - name: Test the queue and the service in PostgreSQL
+        run: cd examples/postgres && go vet . && go test -race -v .

@@ -1,6 +1,6 @@
 # Plan: run on several machines
 
-Status: approved on 2026-12-27, steps 1 to 5 are built. Step 6 waits until users ask for it. Builds on [survive a crash](survive-a-crash.md), which is built.
+Status: approved on 2026-12-27, all steps are built. Builds on [survive a crash](survive-a-crash.md), which is built.
 
 ## Summary
 
@@ -210,7 +210,8 @@ Each step can be released on its own.
 
 Step 3 comes early because it changes what is in the messages. That is hard to change once people have messages in their queues.
 
-Stop after step 5 and ask users before going on. Step 6 is the hardest one, and maybe nobody needs it.
+The plan was to stop after step 5 and ask users before going on. We built step 6 anyway on 2026-12-28, together with an example that
+uses PostgreSQL for the queue and the data.
 
 ## Risks
 

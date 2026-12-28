@@ -549,3 +549,37 @@ func ExampleRateLimiter() {
 	// call b
 	// call c
 }
+
+func ExamplePartitionBy() {
+	type Order struct {
+		Customer string
+		Amount   int
+	}
+	customerOf := func(o Order) string { return o.Customer }
+
+	p := pipe.New(glow.StopGracetime(time.Minute))
+	orders := pipe.Read(p, func(_ context.Context, emit pipe.Emit[Order]) error {
+		for i := range 6 {
+			emit(Order{[]string{"ann", "bob"}[i%2], i})
+		}
+		return nil
+	})
+	// In a real program, several processes share this queue. All the orders of a customer go to the same one
+	saved, unreadable := pipe.Through(orders, memqueue.New(), pipe.JSON[Order](), pipe.PartitionBy(customerOf))
+	unreadable.Capture(func(_ context.Context, f pipe.Failed[pipe.Message]) error { return f.Err })
+
+	batches := 0
+	pipe.BatchBy(saved, customerOf, 3, time.Minute).Capture(func(_ context.Context, b pipe.KeyBatch[string, Order]) error {
+		fmt.Println(b.Key, len(b.Items))
+		if batches++; batches == 2 {
+			go p.Stop()
+		}
+		return nil
+	})
+	if err := p.Run(context.Background()); err != nil {
+		fmt.Println("err:", err)
+	}
+	// Unordered output:
+	// ann 3
+	// bob 3
+}

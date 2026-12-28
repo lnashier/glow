@@ -113,7 +113,7 @@ type Queue struct {
 	wake     chan struct{} // closed when there is something in ready, or the queue can't be used anymore
 }
 
-var _ pipe.Queue = (*Queue)(nil)
+var _ pipe.KeyedQueue = (*Queue)(nil)
 
 // entry is a message that is not acknowledged yet. Its content is only on the disk.
 type entry struct {
@@ -199,6 +199,12 @@ func (q *Queue) Close() error {
 		q.closeErr = errors.Join(append(errs, q.unlock())...)
 	})
 	return q.closeErr
+}
+
+// KeepsKeys returns true. Only one process can open the queue, so messages with the same key are always in the same one. See
+// [pipe.KeyedQueue].
+func (q *Queue) KeepsKeys() bool {
+	return true
 }
 
 // Len returns the number of messages in the queue, including the ones in progress.

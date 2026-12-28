@@ -3,6 +3,7 @@ package queueserver
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,17 +17,18 @@ import (
 // Client is a queue in another process. It connects when it is used.
 type Client struct {
 	url   string
+	id    string // tells the clients apart
 	lease time.Duration
 	http  *http.Client
 }
 
-var _ pipe.Queue = (*Client)(nil)
+var _ pipe.KeyedQueue = (*Client)(nil)
 
 // NewClient returns a client for the [Server] at the URL. Both must use the same time for a lease.
 func NewClient(url string, lease time.Duration) *Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = 100 // there are many calls at the same time
-	return &Client{url, lease, &http.Client{Transport: transport}}
+	return &Client{url, rand.Text(), lease, &http.Client{Transport: transport}}
 }
 
 // Publish stores messages. See [pipe.Queue].
@@ -38,7 +40,7 @@ func (c *Client) Publish(ctx context.Context, messages ...pipe.Message) error {
 func (c *Client) Receive(ctx context.Context, emit func(pipe.Delivery[pipe.Message]) bool) error {
 	for {
 		var leases []leased
-		err := c.call(ctx, "lease", nil, &leases)
+		err := c.call(ctx, "lease", request{c.id}, &leases)
 		if ctx.Err() != nil {
 			err = nil
 		}
@@ -61,6 +63,11 @@ func (c *Client) Receive(ctx context.Context, emit func(pipe.Delivery[pipe.Messa
 			return nil
 		}
 	}
+}
+
+// KeepsKeys returns true. See [pipe.KeyedQueue].
+func (c *Client) KeepsKeys() bool {
+	return true
 }
 
 // held is a message in progress. Its lease is extended until it is settled.
@@ -90,8 +97,8 @@ func (c *Client) hold(receipt string) *held {
 }
 
 func (h *held) ack(ctx context.Context) error {
-	h.stop()
-	h.stopped.Wait()
+	defer h.stopped.Wait()
+	defer h.stop()
 	return h.client.call(ctx, "ack", settlement{Receipt: h.receipt}, nil)
 }
 
