@@ -28,7 +28,21 @@ func TestRandom(t *testing.T) {
 	for seed := range seeds {
 		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
 			t.Parallel()
-			testRandom(t, uint64(seed))
+			testRandom(t, uint64(seed), false)
+		})
+	}
+}
+
+// TestRandomConsume does the same with sources that have to be told when an item is done.
+func TestRandomConsume(t *testing.T) {
+	seeds := 400
+	if testing.Short() {
+		seeds = 50
+	}
+	for seed := range seeds {
+		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
+			t.Parallel()
+			testRandom(t, uint64(seed), true)
 		})
 	}
 }
@@ -37,7 +51,8 @@ func TestRandom(t *testing.T) {
 //
 //	go test ./pipe -fuzz FuzzRandom -fuzztime 1m
 func FuzzRandom(f *testing.F) {
-	f.Add(uint64(1000))
+	f.Add(uint64(1000), false)
+	f.Add(uint64(1000), true)
 	f.Fuzz(testRandom)
 }
 
@@ -67,8 +82,12 @@ type randomPipe struct {
 	streams []modeled // not used yet
 	leaves  []func(t *testing.T, whole bool)
 
-	takes   bool // set if there is a Take
-	batches []func(t *testing.T)
+	consume   bool // set if the sources have to be told when an item is done
+	ackedOnly bool // makes the model look only at items that were acknowledged
+
+	redelivers bool // set if there is a Redeliver
+	takes      bool // set if there is a Take
+	batches    []func(t *testing.T)
 }
 
 // modeled is a stream that knows what should be in it.
@@ -84,6 +103,81 @@ type source struct {
 	replicas int
 	mu       sync.Mutex
 	emitted  []int
+
+	// For Consume
+	accepted, acked, released, counted int
+	calls                              map[int]int // of Ack and Release for each item
+	ackedItems                         []int
+	over                               bool
+}
+
+// deliver emits an item, and keeps track of what happens to it.
+func (s *source) deliver(t *testing.T, n int, emit func(pipe.Delivery[int]) bool) bool {
+	told := func(ctx context.Context, what *int, counted bool) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if ctx.Err() != nil {
+			t.Errorf("%d: context of the call is done", n)
+		}
+		if s.over {
+			t.Errorf("%d: called after the run", n)
+		}
+		*what++
+		s.calls[n]++
+		if counted {
+			s.counted++
+		}
+		return nil
+	}
+	ok := emit(pipe.Delivery[int]{
+		Item: n,
+		Ack: func(ctx context.Context) error {
+			s.mu.Lock()
+			s.ackedItems = append(s.ackedItems, n)
+			s.mu.Unlock()
+			return told(ctx, &s.acked, false)
+		},
+		Release: func(ctx context.Context, r pipe.Redelivery) error { return told(ctx, &s.released, !r.Uncounted) },
+	})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ok {
+		s.accepted++
+	} else {
+		// It still belongs to the source
+		i := slices.Index(s.emitted, n)
+		s.emitted = slices.Delete(s.emitted, i, i+1)
+	}
+	return ok
+}
+
+func (s *source) reset() {
+	*s = source{size: s.size, replicas: s.replicas, calls: make(map[int]int)}
+}
+
+// check looks at the calls of Ack and Release in one run.
+func (s *source) check(t *testing.T, whole bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.over = true
+	if s.acked+s.released != s.accepted {
+		t.Errorf("%d items accepted, %d acknowledged and %d released", s.accepted, s.acked, s.released)
+	}
+	for n, calls := range s.calls {
+		if calls > s.replicas {
+			t.Errorf("%d: %d calls for %d deliveries", n, calls, s.replicas)
+		}
+	}
+	if whole && s.released > 0 {
+		t.Errorf("%d items released, although all of them are done", s.released)
+	}
+}
+
+// sourceFunc is a Source made of a function.
+type sourceFunc[T any] func(context.Context, func(pipe.Delivery[T]) bool) error
+
+func (f sourceFunc[T]) Receive(ctx context.Context, emit func(pipe.Delivery[T]) bool) error {
+	return f(ctx, emit)
 }
 
 func (r *randomPipe) key(kind string, opts ...string) pipe.StepOpt {
@@ -120,11 +214,11 @@ func (r *randomPipe) tick() error {
 	return nil
 }
 
-func (r *randomPipe) addSource() {
+func (r *randomPipe) addSource(t *testing.T) {
 	src := &source{size: r.rnd.IntN(200), replicas: 1 + r.rnd.IntN(2)}
 	r.sources = append(r.sources, src)
 	first := len(r.sources) * 1000
-	read := pipe.Read(r.Pipeline, func(ctx context.Context, emit pipe.Emit[int]) error {
+	receive := func(ctx context.Context, emit pipe.Emit[int]) error {
 		for i := range src.size {
 			if ctx.Err() != nil {
 				return nil
@@ -137,8 +231,23 @@ func (r *randomPipe) addSource() {
 			}
 		}
 		return nil
-	}, r.key("read", fmt.Sprintf("(%d,r%d)", src.size, src.replicas)), pipe.Replicas(src.replicas))
-	r.streams = append(r.streams, modeled{read, func() []int { return src.emitted }, src.replicas == 1, false})
+	}
+	want := func() []int {
+		if r.ackedOnly {
+			return src.ackedItems
+		}
+		return src.emitted
+	}
+	var read pipe.Stream[int]
+	if r.consume {
+		inFlight := 1 + r.rnd.IntN(50)
+		read = pipe.Consume(r.Pipeline, sourceFunc[int](func(ctx context.Context, emit func(pipe.Delivery[int]) bool) error {
+			return receive(ctx, func(n int) bool { return src.deliver(t, n, emit) })
+		}), r.key("consume", fmt.Sprintf("(%d,r%d,m%d)", src.size, src.replicas, inFlight)), pipe.Replicas(src.replicas), pipe.MaxInFlight(inFlight))
+	} else {
+		read = pipe.Read(r.Pipeline, receive, r.key("read", fmt.Sprintf("(%d,r%d)", src.size, src.replicas)), pipe.Replicas(src.replicas))
+	}
+	r.streams = append(r.streams, modeled{read, want, src.replicas == 1, false})
 }
 
 // take removes a random stream that is not used yet. It may also leave it there to be used once more.
@@ -243,6 +352,9 @@ func (r *randomPipe) addStep() {
 	case 4:
 		opts, ordered := r.opts("batch")
 		size, wait := 1+r.rnd.IntN(10), time.Duration(r.rnd.IntN(2))*time.Millisecond
+		if r.consume {
+			wait = time.Millisecond // a limit is needed
+		}
 		batches := pipe.Batch(s.Stream, size, wait, opts...)
 		var items, short atomic.Int64
 		add(batches.Map(func(_ context.Context, b []int, emit pipe.Emit[int]) error {
@@ -265,6 +377,9 @@ func (r *randomPipe) addStep() {
 	case 5:
 		opts, _ := r.opts("batchby")
 		size, wait := 1+r.rnd.IntN(10), time.Duration(r.rnd.IntN(2))*time.Millisecond
+		if r.consume {
+			wait = time.Millisecond
+		}
 		batches := pipe.BatchBy(s.Stream, func(n int) int { return n % 7 }, size, wait, append(opts, pipe.MaxOpen(1+r.rnd.IntN(9)))...)
 		add(batches.Map(func(_ context.Context, b pipe.KeyBatch[int, int], emit pipe.Emit[int]) error {
 			for _, n := range b.Items {
@@ -294,6 +409,20 @@ func (r *randomPipe) addStep() {
 
 // addLeaf ends a stream, and checks what has arrived.
 func (r *randomPipe) addLeaf(s modeled) {
+	if r.consume && r.rnd.IntN(8) == 0 {
+		r.key("redeliver")
+		name := r.shape[len(r.shape)-1]
+		s.Redeliver(nil, pipe.Key(name))
+		r.redelivers = true
+		r.leaves = append(r.leaves, func(t *testing.T, _ bool) {
+			r.ackedOnly = true
+			defer func() { r.ackedOnly = false }()
+			if want := s.want(); len(want) > 0 && !(s.loose && r.takes) {
+				t.Errorf("%s: %v are acknowledged, but have to be delivered again", name, want)
+			}
+		})
+		return
+	}
 	limit := -1
 	if r.rnd.IntN(5) == 0 {
 		limit = r.rnd.IntN(50)
@@ -338,6 +467,13 @@ func (r *randomPipe) addLeaf(s modeled) {
 				t.Errorf("%s: %v are lost", name, missing)
 			}
 		}
+		if r.consume && limit < 0 && !(s.loose && r.takes) {
+			r.ackedOnly = true
+			if missing := without(s.want(), got); len(missing) > 0 {
+				t.Errorf("%s: %v are lost, their items were acknowledged too early", name, missing)
+			}
+			r.ackedOnly = false
+		}
 		got = nil
 	})
 }
@@ -357,15 +493,15 @@ func without(a, b []int) []int {
 	return left
 }
 
-func testRandom(t *testing.T, seed uint64) {
+func testRandom(t *testing.T, seed uint64, consume bool) {
 	rnd := rand.New(rand.NewPCG(seed, 0))
 	grace := time.Duration(0)
 	if rnd.IntN(2) == 0 {
 		grace = 20 * time.Second
 	}
-	r := &randomPipe{Pipeline: pipe.New(glow.StopGracetime(grace)), rnd: rnd}
+	r := &randomPipe{Pipeline: pipe.New(glow.StopGracetime(grace)), rnd: rnd, consume: consume}
 	for range 1 + rnd.IntN(2) {
-		r.addSource()
+		r.addSource(t)
 	}
 	for range rnd.IntN(8) {
 		r.addStep()
@@ -389,7 +525,7 @@ func testRandom(t *testing.T, seed uint64) {
 		r.endAt = 1 + int64(rnd.IntN(300))
 		r.seen.Store(0)
 		for _, src := range r.sources {
-			src.emitted = nil
+			src.reset()
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		r.end = cancel
@@ -420,6 +556,16 @@ func testRandom(t *testing.T, seed uint64) {
 		}
 		for _, check := range r.batches {
 			check(t)
+		}
+		if consume {
+			counted := 0
+			for _, src := range r.sources {
+				src.check(t, err == nil && r.ending == complete && !r.takes && !r.redelivers)
+				counted += src.counted
+			}
+			if errors.Is(err, errRandom) && counted == 0 {
+				t.Errorf("run %d: no attempt was counted for the item that failed", run)
+			}
 		}
 		if t.Failed() {
 			t.Fatalf("run %d (ending %d) failed", run, r.ending)

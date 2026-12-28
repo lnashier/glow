@@ -27,14 +27,16 @@ func (s Stream[T]) Take(n int, opt ...StepOpt) Stream[T] {
 		if n < 0 {
 			return fmt.Errorf("%w: number must not be negative", ErrBadTake)
 		}
-		return addNode(s.p, key, m, func(_ context.Context, in T, emit Emit[T]) error {
+		return addNode(s.p, key, m, func(ctx context.Context, in T, emit Emit[T]) error {
 			i := taken.Add(1)
 			if i == int64(n) {
 				st.release()
 			}
-			if i <= int64(n) {
-				emit(in)
+			if i > int64(n) {
+				skip(ctx)
+				return nil
 			}
+			emit(in)
 			return nil
 		}, opt)
 	}

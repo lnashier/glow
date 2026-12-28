@@ -1,6 +1,6 @@
 # Plan: survive a crash
 
-Status: approved on 2026-12-27, step 0 is built.
+Status: approved on 2026-12-27, steps 0 and 1 are built.
 
 ## Summary
 
@@ -133,7 +133,7 @@ that nobody works on. If the 5 seconds are over, the context of the call is done
 ### Other rules
 
 - **Glow calls `Ack` outside of the steps**, so a slow source doesn't block them. A source can group calls that arrive together.
-- **A failed `Ack` is not a lost item.** It is delivered again, so Glow reports the failure in `Stats` and goes on. It doesn't call
+- **A failed `Ack` is not a lost item.** It is delivered again, so Glow counts the failure as `AckFailed` in `Stats` and goes on. It doesn't call
   `Release` after that.
 - **Late emits**, after the function has returned, usually come from a goroutine that the function didn't wait for. Such data is
   dropped, and counted as `Late` in `Stats`. What happens depends on what the function returned:
@@ -142,6 +142,7 @@ that nobody works on. If the 5 seconds are over, the context of the call is done
   - **An error: the data is dropped and counted** in `Stats`. What a failed call emits doesn't count anyway. This also covers a
     call that timed out and left a goroutine behind, and earlier attempts of a `Retry`.
   - Pipelines with `Read` go on in both cases, and count the data. Emits dropped because the run is ending are not errors.
+- **A step can't leave the run** with `glow.ErrNodeGoingAway`, as items sent to it would be lost. The run ends with an error.
 - **`Collect` and `Count` acknowledge an item when they receive it.** Their results are still lost in a crash, so they don't
   belong in a pipeline that has to be crash-safe. The guide has to say so.
 - **Items delivered again are out of order.**
@@ -181,7 +182,8 @@ A prototype built the counters on top of the current `pipe`, outside the reposit
 - **It is correct so far.** The pipeline had two branches, replicas, a batch, and items with zero to two outputs. With random
   failures, 60 inputs of 300 items took 184 runs. No item was acknowledged before all of its work was stored.
 - **It looked cheap.** An item passing through three steps took about 10% longer: 2.2 µs instead of 2.0 µs, with 9 allocations
-  instead of 4. Steps have become faster since (`d6131eb`), so the share is probably larger now. Step 1 has to measure it again.
+  instead of 4. Measured again with
+  step 1, a pipeline of five steps takes about 25% longer: 3.4 µs instead of 2.8 µs.
 
 It didn't cover `TryMap`, `Merge`, `Take`, `Redeliver`, IDs, ending a run, or killing the process.
 

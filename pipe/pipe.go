@@ -20,6 +20,8 @@
 //
 // An error returned by a step ends the run. Use [Retry] to try again, and [TryMap] or [TryCapture] to set failed items aside.
 //
+// Use [Consume] instead of [Read] to lose nothing in a crash, if the source can deliver an item again.
+//
 // Options of package glow configure the pipeline, for example [glow.StopOnDone] and [glow.StopGracetime] for a graceful stop.
 package pipe
 
@@ -67,6 +69,10 @@ type Pipeline struct {
 	count int // number of steps added by the user
 	built bool
 	errs  []error
+
+	// These are set before the nodes start
+	fans    map[string]int // for nodes that get items from Consume, the number of nodes that receive each item they emit
+	current *run
 }
 
 // step is a part of the pipeline. It has one node for each replica.
@@ -93,6 +99,15 @@ type step struct {
 	keyed      bool // set if the step makes batches by key
 	maxOpenSet bool
 	maxOpen    int
+
+	consume     bool // set if the step reads from a Source
+	inFlightSet bool
+	inFlight    int
+	intake      *intake // of the current run
+	ackFailed   atomic.Int64
+	tracked     bool // set if the step gets items from Consume
+	redeliver   bool // set if the step gives items back to the Source
+	endless     bool // set if the step may hold back items without a time limit
 
 	part   bool     // set if the step is a part of another one
 	meters []*meter // one for each replica
@@ -140,7 +155,9 @@ func Buffer(n int) StepOpt {
 
 // New creates an empty pipeline.
 func New(opt ...glow.NetworkOpt) *Pipeline {
-	return &Pipeline{net: glow.New(opt...)}
+	p := &Pipeline{fans: make(map[string]int)}
+	p.net = glow.New(append([]glow.NetworkOpt{glow.Middleware(p.track)}, opt...)...)
+	return p
 }
 
 // Run runs the pipeline, and blocks until all the input is processed, a step fails, or the pipeline is stopped.
@@ -164,9 +181,22 @@ func (p *Pipeline) Run(ctx context.Context) error {
 			s.begin()
 		}
 	}
+	p.current = newRun()
+	for _, s := range steps {
+		if s.consume {
+			s.intake = newIntake(ctx, s)
+		}
+		for _, m := range s.meters {
+			m.start(p.current)
+		}
+	}
 	measure(steps, idle)
 	err = p.net.Start(ctx)
 	measure(steps, off)
+	settleAll(steps)
+	if late := p.current.err(); late != nil {
+		return late
+	}
 	if err != nil {
 		return err
 	}
@@ -229,6 +259,9 @@ func (p *Pipeline) append(kind string, s *step, opt []StepOpt, upstream ...*step
 	if s.bufferSet && (s.buffer < 0 || len(upstream) == 0) {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w: number must not be negative, and Read has no input", s.key, ErrBadBuffer))
 	}
+	if s.inFlightSet && (!s.consume || s.inFlight < 1) {
+		p.errs = append(p.errs, fmt.Errorf("%s: %w: number must be positive, and is only for Consume", s.key, ErrBadMaxInFlight))
+	}
 	if s.retry && !s.callable {
 		p.errs = append(p.errs, fmt.Errorf("%s: %w: not supported by the step", s.key, ErrBadRetry))
 	}
@@ -287,6 +320,7 @@ func (p *Pipeline) build() ([]*step, error) {
 			p.errs = append(p.errs, fmt.Errorf("%s: %w", s.key, ErrUnusedStream))
 		}
 	}
+	p.checkTracking()
 	if len(p.errs) > 0 {
 		return nil, errors.Join(p.errs...)
 	}
@@ -325,7 +359,24 @@ func (p *Pipeline) build() ([]*step, error) {
 		return nil, errors.Join(p.errs...)
 	}
 
+	// add prepares a node to be linked. If it shares its data between the receivers, each item goes to only one of them.
+	shares := make(map[string]bool)
+	add := func(key string, shared, tracked bool) {
+		shares[key] = shared
+		if tracked {
+			p.fans[key] = 0
+		}
+	}
+	link := func(from, to string, opt ...glow.LinkOpt) {
+		check(to, p.net.AddLink(from, to, opt...))
+		if n, ok := p.fans[from]; ok && (n == 0 || !shares[from]) {
+			p.fans[from]++
+		}
+	}
 	for _, s := range p.steps {
+		for _, key := range s.nodes() {
+			add(key, distributors[s], s.tracked)
+		}
 		var inputs []string // nodes that send data to this step
 		for i, up := range s.upstream {
 			from := up.nodes()
@@ -335,8 +386,9 @@ func (p *Pipeline) build() ([]*step, error) {
 				again := fmt.Sprintf("%s-again%d", s.key, i)
 				_, err := p.net.AddNode(glow.Key(again), glow.EmitFunc(forward))
 				check(again, err)
+				add(again, false, up.tracked)
 				for _, key := range from {
-					check(again, p.net.AddLink(key, again))
+					link(key, again)
 				}
 				from = []string{again}
 			}
@@ -346,8 +398,9 @@ func (p *Pipeline) build() ([]*step, error) {
 				share := s.key + "-share"
 				_, err := p.net.AddNode(glow.Key(share), glow.Distributor(), glow.EmitFunc(forward))
 				check(share, err)
+				add(share, true, up.tracked)
 				for _, key := range from {
-					check(share, p.net.AddLink(key, share))
+					link(key, share)
 				}
 				from = []string{share}
 			}
@@ -356,7 +409,7 @@ func (p *Pipeline) build() ([]*step, error) {
 		for _, x := range inputs {
 			for _, y := range s.nodes() {
 				size := (s.buffer + len(inputs) - 1) / len(inputs)
-				check(y, p.net.AddLink(x, y, glow.Size(size)))
+				link(x, y, glow.Size(size))
 			}
 		}
 	}

@@ -35,3 +35,26 @@ func BenchmarkSteps(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkConsume is the plain pipeline of BenchmarkSteps, with items that have to be acknowledged.
+func BenchmarkConsume(b *testing.B) {
+	pass := func(_ context.Context, in int, emit pipe.Emit[int]) error {
+		emit(in)
+		return nil
+	}
+	ack := func(context.Context) error { return nil }
+	p := pipe.New()
+	pipe.Consume(p, sourceFunc[int](func(_ context.Context, emit func(pipe.Delivery[int]) bool) error {
+		for i := range b.N {
+			emit(pipe.Delivery[int]{Item: i, Ack: ack})
+		}
+		return nil
+	})).Map(pass).Map(pass).Map(pass).Capture(func(context.Context, int) error {
+		return nil
+	})
+	b.ReportAllocs()
+	b.ResetTimer()
+	if err := p.Run(context.Background()); err != nil {
+		b.Fatal(err)
+	}
+}

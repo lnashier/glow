@@ -292,3 +292,62 @@ func ExampleBuffer() {
 	// print 2
 	// print 3
 }
+
+// memoryQueue is a Source that delivers items again until they are acknowledged.
+type memoryQueue chan pipe.Delivery[string]
+
+func (q memoryQueue) publish(item string, attempt int) {
+	q <- pipe.Delivery[string]{
+		Item:    item,
+		Attempt: attempt,
+		Ack: func(context.Context) error {
+			fmt.Println(item, "is done")
+			return nil
+		},
+		Release: func(context.Context, pipe.Redelivery) error {
+			q.publish(item, attempt+1)
+			return nil
+		},
+	}
+}
+
+func (q memoryQueue) Receive(ctx context.Context, emit func(pipe.Delivery[string]) bool) error {
+	for {
+		select {
+		case d := <-q:
+			if !emit(d) {
+				q <- d // not accepted
+				return nil
+			}
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}
+
+func ExampleConsume() {
+	queue := make(memoryQueue, 10)
+	queue.publish("order", 1)
+
+	p := pipe.New(glow.StopGracetime(time.Second))
+	calls := 0
+	unstored := pipe.TryCapture(pipe.Consume(p, queue), func(_ context.Context, order string) error {
+		calls++
+		if calls == 1 {
+			fmt.Println("database is down")
+			return errors.New("database is down")
+		}
+		fmt.Println(order, "is stored")
+		go p.Stop()
+		return nil
+	})
+	unstored.Redeliver(nil)
+
+	if err := p.Run(context.Background()); err != nil {
+		fmt.Println(err)
+	}
+	// Output:
+	// database is down
+	// order is stored
+	// order is done
+}

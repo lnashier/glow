@@ -1,0 +1,329 @@
+package pipe
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/lnashier/glow"
+	"github.com/lnashier/glow/typed"
+)
+
+var (
+	// ErrBadMaxInFlight is returned when [MaxInFlight] is used with a step other than [Consume], or is not positive.
+	ErrBadMaxInFlight = errors.New("bad max in flight")
+	// ErrBadRedeliver is returned when [Stream.Redeliver] gets items that don't come from [Consume].
+	ErrBadRedeliver = errors.New("bad redeliver")
+	// ErrLateEmit is returned by [Pipeline.Run] when a function has emitted an item after it returned without an error, and
+	// its input comes from [Consume]. The item is lost, and its delivery may already be acknowledged.
+	ErrLateEmit = errors.New("item emitted after the function has returned")
+
+	errStepLeft    = errors.New("step can't leave with glow.ErrNodeGoingAway, because items from Consume would be lost")
+	errLostContext = errors.New("middleware must pass on the context it gets")
+)
+
+const (
+	// defaultInFlight is how many items of Consume are in progress unless MaxInFlight is set.
+	defaultInFlight = 1000
+	// settleTimeout is how long Run waits for Ack and Release after everything else has ended.
+	settleTimeout = 5 * time.Second
+)
+
+// Source delivers items that have to be acknowledged, such as messages of a queue. Use it with [Consume].
+type Source[T any] interface {
+	// Receive emits items until ctx is done, or there are no more. If emit returns false, the item was not accepted and
+	// still belongs to the source. Glow calls Receive once in every run, or once for each replica.
+	//
+	// An accepted item is in progress until its Ack or Release is called, and that can be after Receive has returned. Keep
+	// connections open until then, and extend the timeout of the item if the queue has one.
+	Receive(ctx context.Context, emit func(Delivery[T]) bool) error
+}
+
+// Delivery is an item from a [Source].
+//
+// Glow calls either Ack or Release, once, for every item it has accepted, before [Pipeline.Run] returns. Calls can be
+// concurrent, and must return when their context is done. A nil function is not called.
+type Delivery[T any] struct {
+	Item    T
+	ID      string // the same each time the item is delivered
+	Attempt int    // 1 for the first delivery, 0 if the source doesn't know
+
+	// Ack tells that the item, and everything made from it, is done.
+	Ack func(ctx context.Context) error
+	// Release tells that the item is not done, and has to be delivered again.
+	Release func(ctx context.Context, r Redelivery) error
+}
+
+// Redelivery tells how an item should be delivered again.
+type Redelivery struct {
+	After     time.Duration // how long to wait, a source that can't wait may ignore it
+	Uncounted bool          // the item is not to blame, so the attempt should not count if the source can do that
+}
+
+// Consume is like [Read], for a source that has to know when an item is done. An item is acknowledged only after everything
+// made from it is done, so none is lost when the process crashes. An item can be processed more than once.
+//
+// An item is done when no step has work left for it: it was captured, or a step has dropped it, like [Stream.Filter] or a
+// [Stream.Map] that emits nothing. It is delivered again if
+//   - it has reached [Stream.Redeliver],
+//   - only a [Stream.Take] that has enough was left to receive it,
+//   - or the run ends before the item is done.
+//
+// [Stream.Collect] and [Stream.Count] acknowledge an item when they receive it. Their results are lost in a crash.
+//
+// Steps after Consume follow stricter rules, as items could get lost or stuck otherwise. A [Batch] needs a time limit. The run
+// ends with [ErrLateEmit] when a function emits after it has returned without an error, and with an error when a function
+// returns [glow.ErrNodeGoingAway].
+func Consume[T any](p *Pipeline, source Source[T], opt ...StepOpt) Stream[T] {
+	st := &step{consume: true, inFlight: defaultInFlight}
+	st.add = func(key string, m *meter, opt ...glow.NodeOpt) error {
+		if source == nil {
+			return glow.ErrNodeFunctionMissing
+		}
+		_, err := typed.AddSource(p.net, key, func(ctx context.Context, emit Emit[T]) error {
+			c := trackedOf(ctx)
+			if c == nil {
+				return errLostContext
+			}
+			run, in := m.runNow(), st.intake
+			m.set(busy)
+			defer m.set(idle)
+
+			receiveCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			go func() {
+				select {
+				case <-m.enough():
+				case <-run.failed:
+				case <-receiveCtx.Done():
+				}
+				cancel()
+			}()
+
+			turn := make(chan struct{}, 1) // one item at a time, because c.out belongs to it
+			send := func(d Delivery[T]) bool {
+				select {
+				case turn <- struct{}{}:
+				case <-receiveCtx.Done():
+					return false
+				}
+				defer func() { <-turn }()
+
+				a := in.accept(receiveCtx, d.Attempt, d.Ack, d.Release)
+				if a == nil {
+					return false
+				}
+				c.sendAs(&a.ticket, func() { emit(d.Item) })
+				return true
+			}
+
+			call := m.begin()
+			call.refuses = true
+			err := source.Receive(receiveCtx, func(d Delivery[T]) (ok bool) {
+				return m.emitFrom(call, func() { ok = send(d) }) && ok
+			})
+			m.end(ctx, call, err)
+			if late := run.err(); late != nil {
+				return late
+			}
+			if m.unneeded() {
+				// It was told to stop, that is not a failure
+				return nil
+			}
+			return err
+		}, opt...)
+		return err
+	}
+	return Stream[T]{p, p.append("consume", st, opt)}
+}
+
+// MaxInFlight sets how many items of [Consume] can be in progress at the same time, 1000 by default. The replicas share the
+// limit. An item counts until its Ack or Release has returned.
+//
+// If it is lower than the size of a [Batch], batches are sent when their time is up, before they are full. A function that
+// holds back items on its own can wait forever for more.
+func MaxInFlight(n int) StepOpt {
+	return func(s *step) {
+		s.inFlightSet = true
+		s.inFlight = n
+	}
+}
+
+// Redeliver adds a step that gives items back to the [Source], to be delivered again after delay(attempt). A nil delay means at
+// once. See [Exponential] for a growing delay. It ends the stream.
+//
+// Use it for failures that may pass, such as a database that is down:
+//
+//	failed := pipe.TryCapture(orders, store)
+//	failed.Redeliver(pipe.Exponential(time.Second, time.Minute))
+//
+// The whole item is delivered again, so branches that were done with it process it again. A batch gives back all of its items.
+func (s Stream[T]) Redeliver(delay func(attempt int) time.Duration, opt ...StepOpt) {
+	s.p.append("redeliver", &step{
+		terminal:  true,
+		redeliver: true,
+		add: func(key string, m *meter, opt ...glow.NodeOpt) error {
+			return addSink(s.p, key, m, func(ctx context.Context, _ T) error {
+				c := trackedOf(ctx)
+				if c == nil || c.in == nil {
+					return errLostContext
+				}
+				c.in.giveBack(delay)
+				return nil
+			}, opt)
+		},
+	}, opt, s.step)
+}
+
+// intake keeps the items of a Consume step that are in progress in one run.
+type intake struct {
+	step   *step
+	ctx    context.Context // for Ack and Release, it stays valid after the run was stopped
+	cancel context.CancelFunc
+	slots  chan struct{}
+	calls  sync.WaitGroup
+
+	mu     sync.Mutex // held only briefly
+	open   map[*accepted]struct{}
+	closed bool
+}
+
+// accepted is an item in progress.
+type accepted struct {
+	ticket
+	intake  *intake
+	attempt int
+	ack     func(context.Context) error
+	release func(context.Context, Redelivery) error
+}
+
+func newIntake(ctx context.Context, s *step) *intake {
+	in := &intake{step: s, slots: make(chan struct{}, s.inFlight), open: make(map[*accepted]struct{})}
+	in.ctx, in.cancel = context.WithCancel(context.WithoutCancel(ctx))
+	return in
+}
+
+// accept waits until there is room for the item. It returns nil if ctx is done first.
+func (in *intake) accept(ctx context.Context, attempt int, ack func(context.Context) error, release func(context.Context, Redelivery) error) *accepted {
+	if ctx.Err() != nil {
+		return nil
+	}
+	select {
+	case in.slots <- struct{}{}:
+	case <-ctx.Done():
+		return nil
+	}
+	a := &accepted{intake: in, attempt: attempt, ack: ack, release: release}
+	a.owner = a
+
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.closed {
+		return nil
+	}
+	in.open[a] = struct{}{}
+	return a
+}
+
+// settle is called when no work is left for the item.
+func (a *accepted) settle() {
+	in := a.intake
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.closed {
+		// The run has ended meanwhile, and the item was released
+		return
+	}
+	delete(in.open, a)
+	in.calls.Go(a.tell)
+}
+
+// tell calls Ack or Release. It has a goroutine of its own, so that a slow source doesn't block the steps.
+func (a *accepted) tell() {
+	defer func() { <-a.intake.slots }()
+	var err error
+	switch flags := a.flags.Load(); {
+	case a.left.Load() > 0:
+		// The run has ended before the item was done
+		err = a.giveUp(Redelivery{Uncounted: flags&itemFailed == 0})
+	case flags&givenBack != 0:
+		var r Redelivery
+		if delay := a.delay.Load(); delay != nil {
+			r.After = max(0, (*delay)(max(1, a.attempt)))
+		}
+		err = a.giveUp(r)
+	case flags&finished != 0:
+		if a.ack != nil {
+			err = a.ack(a.intake.ctx)
+		}
+	default:
+		// All of the work was skipped
+		err = a.giveUp(Redelivery{Uncounted: true})
+	}
+	if err != nil {
+		a.intake.step.ackFailed.Add(1)
+	}
+}
+
+func (a *accepted) giveUp(r Redelivery) error {
+	if a.release == nil {
+		return nil
+	}
+	return a.release(a.intake.ctx, r)
+}
+
+// close releases the items that are still in progress. It must be called after all nodes have ended.
+func (in *intake) close() {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	in.closed = true
+	for a := range in.open {
+		in.calls.Go(a.tell)
+	}
+	clear(in.open)
+}
+
+// settleAll ends the run for the source of every Consume step, and waits for Ack and Release.
+func settleAll(steps []*step) {
+	var intakes []*intake
+	for _, s := range steps {
+		if s.intake != nil {
+			s.intake.close()
+			intakes = append(intakes, s.intake)
+		}
+	}
+	if len(intakes) == 0 {
+		return
+	}
+	timer := time.AfterFunc(settleTimeout, func() {
+		for _, in := range intakes {
+			in.cancel()
+		}
+	})
+	defer timer.Stop()
+	for _, in := range intakes {
+		in.calls.Wait()
+		in.cancel()
+	}
+}
+
+// checkTracking finds out which steps get items from Consume, and checks the rules for them.
+func (p *Pipeline) checkTracking() {
+	plain := make(map[*step]bool) // steps that get items from Read
+	for _, s := range p.steps {
+		s.tracked = s.consume
+		plain[s] = !s.consume && len(s.upstream) == 0
+		for _, up := range s.upstream {
+			s.tracked = s.tracked || up.tracked
+			plain[s] = plain[s] || plain[up]
+		}
+		if s.redeliver && plain[s] {
+			p.errs = append(p.errs, fmt.Errorf("%s: %w: items of Read can't be delivered again", s.key, ErrBadRedeliver))
+		}
+		if s.endless && s.tracked {
+			p.errs = append(p.errs, fmt.Errorf("%s: %w: it needs a time limit after Consume, or items could wait forever", s.key, ErrBadBatch))
+		}
+	}
+}

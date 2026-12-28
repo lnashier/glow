@@ -36,8 +36,8 @@ Glow is not a good fit for:
 
 - **Work spread over several machines.** Glow runs in one process. Use a message queue or a workflow engine between
   processes.
-- **State that must survive a crash.** Glow keeps data in memory only. Read from a source that can deliver an item again, as
-  the [ingest example](examples/ingest/README.md) does.
+- **State that must survive a crash.** Glow keeps data in memory only. Use `Consume` with a source that can deliver an
+  item again. Running totals and other state of your steps are still lost.
 - **Tight loops over data in memory.** Passing an item to the next step costs up to a microsecond. A plain `for` loop is
   much faster when the work itself takes less than that.
 
@@ -117,6 +117,7 @@ compile.
 | Step                            | What it does                                                               |
 |---------------------------------|----------------------------------------------------------------------------|
 | `Read`                          | Produces data.                                                             |
+| `Consume`                       | Like `Read`, and tells the source when an item is done.                    |
 | `Map`, `TryMap`                 | Turns each item into zero or more items of any type.                       |
 | `Filter`                        | Keeps the items that match.                                                |
 | `Peek`                          | Looks at the items without changing them.                                  |
@@ -124,6 +125,7 @@ compile.
 | `Take`                          | Passes on the first items, then ends the input.                            |
 | `Merge`, `MergeAs`              | Joins streams of the same type.                                            |
 | `Capture`, `TryCapture`         | Consumes the items.                                                        |
+| `Redeliver`                     | Gives items back to the source of `Consume`, to be delivered again.        |
 | `Collect`, `Count`              | Returns all the items, or their number, after the run.                     |
 
 A step processes one item at a time and keeps the order. `Replicas(n)` processes up to `n` items at a time, and the order is
@@ -157,6 +159,19 @@ failed.Capture(func(ctx context.Context, f pipe.Failed[Order]) error {
 ```
 
 See the [error handling guide](docs/error-handling.md).
+
+### Don't lose items
+
+`Consume` reads from a queue that delivers messages again until they are acknowledged. Glow does that once everything made
+from a message is done, so a crash loses nothing:
+
+```go
+orders := pipe.Consume(p, queue)
+unstored := pipe.TryCapture(orders, store)
+unstored.Redeliver(pipe.Exponential(time.Second, time.Minute))
+```
+
+An item can be processed more than once. See the [guide to acknowledgements](docs/acknowledgements.md).
 
 ### Batch
 

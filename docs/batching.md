@@ -16,6 +16,7 @@ batches.Capture(insertAll, pipe.Retry(5, backoff))
 - The input has ended.
 
 A batch is never empty. With a `wait` of zero there is no time limit, so only the last batch can be smaller than `size`.
+After `Consume`, a time limit is needed, see [acknowledgements](acknowledgements.md).
 
 ## Batch by key
 

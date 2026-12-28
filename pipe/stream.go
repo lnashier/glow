@@ -156,16 +156,21 @@ func TryMap[T, Out any](s Stream[T], f func(ctx context.Context, in T, emit Emit
 
 	// Only the results count as needed, see Take
 	ok := p.appendPart("ok", &step{add: func(key string, m *meter, opt ...glow.NodeOpt) error {
-		return addNode(p, key, m, func(_ context.Context, in outcome[T, Out], emit Emit[Out]) error {
+		return addNode(p, key, m, func(ctx context.Context, in outcome[T, Out], emit Emit[Out]) error {
+			if len(in.data) == 0 {
+				skip(ctx) // the other node has the work
+			}
 			emitAll(in.data, emit)
 			return nil
 		}, opt)
 	}}, st)
 	failed := p.appendPart("failed", &step{optional: true, add: func(key string, m *meter, opt ...glow.NodeOpt) error {
-		return addNode(p, key, m, func(_ context.Context, in outcome[T, Out], emit Emit[Failed[T]]) error {
-			if in.failed != nil {
-				emit(*in.failed)
+		return addNode(p, key, m, func(ctx context.Context, in outcome[T, Out], emit Emit[Failed[T]]) error {
+			if in.failed == nil {
+				skip(ctx) // the other node has the work
+				return nil
 			}
+			emit(*in.failed)
 			return nil
 		}, opt)
 	}}, st)
@@ -384,11 +389,16 @@ func (t turn) take(ctx context.Context, m *meter, f func() error) error {
 
 	if ctx.Err() != nil || m.unneeded() {
 		// The run has ended while waiting, or the item is not needed
+		skip(ctx)
 		return nil
 	}
 	m.received()
 	defer m.set(idle)
 	err := f()
+	if m.unneeded() {
+		// The function may have returned only because of that
+		skip(ctx)
+	}
 	if err != nil && !errors.Is(err, glow.ErrNodeGoingAway) && m.unneeded() {
 		return nil
 	}

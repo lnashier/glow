@@ -20,6 +20,8 @@
 
 ### Added
 
+- `pipe.Consume` reads from a `Source` that has to know when an item is done, such as a queue. An item is acknowledged after
+  everything made from it is done, so none is lost in a crash. `Redeliver` gives items back.
 - `pipe.Batch` groups items by count and time. `pipe.BatchBy` does the same for each key.
 - `pipe.Rate` limits how many calls a step makes in a period of time.
 - `Take` passes on the first items and ends the input, so a pipeline can use only a part of endless input.
