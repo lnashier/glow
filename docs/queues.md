@@ -26,7 +26,9 @@ type Queue interface {
 If you only read from the queue, `Receive` is enough. That makes it a `Source`, which `Consume` accepts as well.
 
 The code below is from a [complete example](../examples/ownqueue/README.md). It adapts a service that works like most hosted
-queues: you lease a message for a while, and it is delivered again unless you delete it by then.
+queues: you lease a message for a while, and it is delivered again unless you delete it by then. The
+[example with Amazon SQS](../examples/sqs/README.md) is an adapter for a real one. It is longer, because it also groups calls, rides out outages and
+keeps keys together.
 
 ### 1. Publish
 
@@ -101,9 +103,15 @@ func (a *Adapter) Receive(ctx context.Context, emit func(pipe.Delivery[pipe.Mess
 
 - **Return when `ctx` is done**, and when `emit` returns false. Messages that were not accepted still belong to the queue.
 - `emit` waits until there is room in the pipeline, and that can take long.
-- An error ends the run. To survive a short outage, try again a few times here, or start the pipeline again as the
-  [ingest example](../examples/ingest/README.md) does.
-- With `Replicas`, `Receive` is called several times at once. Each message must go to only one of the callers.
+- **An error ends the run**, and everything in progress goes back to its queue. That is right for errors that don't pass, such as a missing
+  permission. While the service is down, try again here, with a growing delay, and write that to the log.
+- That matters most if the queue counts every delivery. Each run that ends counts for all the messages in progress. If the pipeline is started
+  again and again in an outage, healthy messages reach `MaxDeliveries`.
+- With `Replicas`, `Receive` is called several times at once. Each message must go to only one of the callers. `Through` calls it once. If the service
+  returns only a few messages with each call, make several calls at the same time, and `emit` their messages one after the other.
+- **Don't ask for more while a message waits in `emit`.** Other processes can't get what you have, and may have nothing to do.
+- **Other programs may use the same queue.** Pass on messages that you didn't write, and also ones that you can't read, with the raw body and an ID
+  from the service. Then `Decode` returns what is unreadable. If `Receive` returned an error, one bad message would stop the service.
 - Set `Attempt` if the queue counts deliveries, starting with 1. `MaxDeliveries` needs it.
 
 ### 3. Keep messages while they are in progress
@@ -174,6 +182,8 @@ func (h *held) release(ctx context.Context, r pipe.Redelivery) error {
 - Calls are concurrent. If the service accepts many messages at once, you can group them.
 - If a call returns an error, it is counted as `AckFailed` in `Stats`. The message has to be delivered again then.
 - `After` and `Uncounted` are requests. If your queue can't wait, or counts every delivery, ignore them.
+- **`Release` must not wait for other messages.** The message keeps its place of `MaxInFlight` until the call returns, and the others may need that
+  place to get into the pipeline. Then nothing moves anymore.
 
 ### 5. Test it
 
@@ -203,6 +213,17 @@ func (a *Adapter) KeepsKeys() bool { return true }
 - Return false if it depends on the configuration, and the queue is not set up for it. The method is called while the pipeline is
   built, so it should not need a connection.
 - When a process crashes, its keys have to become free, together with its messages.
+
+**If the queue has a lease for each message, and not for the key**, two things can give a key away too early. Hosted queues with message groups work like
+that:
+
+- **One message is released while others with the key are in progress.** Many queues then deliver it to the next process that asks. So only note the
+  release, go on to extend the lease, and return. When the last message of the key is done, give back all the noted ones. If it is
+  acknowledged, wait until it is deleted first.
+- **The lease of one message ends.** The next process gets the key with it, so end the `Context` of all the messages with the key.
+
+The [example with Amazon SQS](../examples/sqs/queue.go) does both. In such a queue, a delay usually holds up the whole key: with
+`Redeliver`, the other items of a customer wait as well.
 
 Test it too. Each call of the inner function connects as another process:
 

@@ -118,17 +118,20 @@ if it isn't. See how to [add that to your queue](queues.md#keep-keys-together). 
 
 - **A key can move.** It stays with a process while that one has a message with the key in progress. After that, or after a crash, it
   can go to another one.
-- **There is no order.** An item that is delivered again comes after later ones of the same key. If you need an order, put a number
-  into the data.
+- **There is no order**, even if the queue has one, such as a FIFO queue. An item that is delivered again comes after later ones of the same key. If
+  you need an order, put a number into the data.
 - **It is not a lock.** A process that was cut off from the queue for longer than its timeout can still be working when the key has
   moved. If the queue notices, it can [tell the pipeline to stop](queues.md#3-keep-messages-while-they-are-in-progress), but
   there is no guarantee. Go on to make changes safe to repeat.
 - **It is for one process, not one function.** With `Replicas`, several calls can work on the same key. `BatchBy` without `Replicas`
   brings its items together again.
 - **A key with a lot of items stays with one process**, and the others can't help with it.
-- **The queue decides how many messages of a key it hands out at once.** If that is only one, `BatchBy` waits in vain for more.
+- **The queue decides how many messages of a key it hands out at once.** If that is only one, `BatchBy` waits in vain for more. FIFO queues in Amazon
+  SQS hand out 10, so use that as the size, and a short time.
+- **`Redeliver` can hold up the whole key.** Many queues deliver no other message of the key until the delay is over.
 
-The [PostgreSQL example](../examples/postgres/README.md) makes about half as many batches this way.
+The [PostgreSQL example](../examples/postgres/README.md) makes about half as many batches this way. The
+[example with Amazon SQS](../examples/sqs/README.md) does the same with a FIFO queue.
 
 ## Stop and deploy
 

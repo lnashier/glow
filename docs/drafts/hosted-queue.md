@@ -1,6 +1,6 @@
 # Plan: an example with a hosted queue
 
-Status: written on 2026-12-28, approved on the same day. Steps 0 to 3 are done, see [the results](#results-of-step-0). Statements about SQS, Kafka and their
+Status: written on 2026-12-28, approved on the same day. All steps are done, see [the results](#results-of-step-0). Statements about SQS, Kafka and their
 clients are from their documentation. The ones about ElasticMQ were tried with version 1.7.1.
 
 ## Summary
@@ -235,14 +235,13 @@ Two gaps were found while writing this plan, and they are [closed](queue-contrac
 messages were not stored, and `Delivery.Context` tells that a message was taken back. The adapter is the first one for a hosted queue that
 uses them.
 
-What is left to answer, in the queue guide or by a change of the interface. Both are possible until v1.0:
+Four more points came up. None of them needs a change of the interface, and the [queue guide](../queues.md#bring-your-own-queue) explains them:
 
-1. **`KeyedQueue` with a queue that has only leases for single messages.** The adapter has to hold back released messages, without
-   waiting in `Release`, and to lose a group as a whole. The guide should explain both, and why, as others will run into them.
-2. **`Redelivery.After` for a queue with keys** delays the whole key. The guide doesn't say so.
-3. **`Through` has no option for how many calls of `Receive` it makes.** The adapter can make several by itself. If that turns out to be
-   difficult, an option would be better.
-4. **The guide should say that queues can have messages from other programs**, and that a bad one must not end `Receive`.
+1. **A queue that has only leases for single messages can keep keys**, if the adapter holds back released messages, without waiting in `Release`, and
+   loses all the messages of a key together.
+2. **`Redelivery.After` delays the whole key** in such a queue.
+3. **`Through` has no option for how many calls of `Receive` it makes**, and needs none. The adapter makes several calls by itself, which was a few lines.
+4. **Queues can have messages from other programs**, and a bad one must not end `Receive`.
 
 ## Kafka later
 
@@ -265,7 +264,7 @@ Each one ends with something that works.
    `examples/README.md`. Done.
 3. **CI**, with the step of its own, and `run.sh`. Done, as a job of its own, so that it runs next to the other examples.
 4. **The guides**: a link and the general surprises in `docs/queues.md` and `docs/shared-queue.md`, the answers to the four points
-   above, and the changelog.
+   above, and the changelog. Done.
 
 ## Results of step 0
 

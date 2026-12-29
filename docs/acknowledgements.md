@@ -79,7 +79,8 @@ A message that was delivered more than 10 times goes to the second stream.
 | The item itself may be wrong, or nobody can say   | `Redeliver(delay)`. The item is set aside sooner or later.           |
 
 Some queues count every delivery, whatever they are told. Use a larger number then: with a delay that grows to a minute, ten
-deliveries take about four minutes.
+deliveries take about four minutes, and a hundred more than an hour. A run that ends with an error also counts for everything in progress, so
+don't let an outage end it: use `TryCapture` with `Redeliver` instead of `Capture`.
 
 ## Store items in a queue
 
