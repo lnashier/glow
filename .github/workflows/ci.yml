@@ -50,6 +50,19 @@ jobs:
         if: ${{ !cancelled() }}
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
+  browser:
+    name: Dashboard in a browser
+    runs-on: ubuntu-latest # it has Chrome
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache-dependency-path: dashboard/browsertest/go.sum
+      - name: Test the pages
+        run: cd dashboard/browsertest && test -z "$(gofmt -l . | tee /dev/stderr)" && go vet . && go test -v .
+
   systems:
     name: Queues on disk (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
