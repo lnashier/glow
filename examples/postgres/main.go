@@ -29,12 +29,15 @@ import (
 const (
 	schema = "glow_example" // everything is in this schema, and it is deleted at the start
 	lease  = 2 * time.Second
+
+	processes = 3
 )
 
 func main() {
 	events := flag.Int("events", 10_000, "number of events")
 	worker := flag.Bool("worker", false, "run one process of the service, used by the example itself")
 	serve := flag.Int("serve", 0, "go on to publish events, and show the pipeline of each process on this port and the next ones")
+	first := flag.Int("first", 0, "port of the first process, used by the example itself")
 	flag.Parse()
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
@@ -46,7 +49,7 @@ func main() {
 	}
 	run := func() error { return demo(ctx, url, *events, *serve) }
 	if *worker {
-		run = func() error { return work(ctx, url, *serve) }
+		run = func() error { return work(ctx, url, *serve, *first) }
 	}
 	if err := run(); err != nil && ctx.Err() == nil {
 		fmt.Println("err:", err)
@@ -75,7 +78,7 @@ func connect(ctx context.Context, url, schema string, create bool) (*pgxpool.Poo
 }
 
 // work is one process of the service.
-func work(ctx context.Context, url string, serve int) error {
+func work(ctx context.Context, url string, serve, first int) error {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil)).With("process", os.Getpid())
 	db, err := connect(ctx, url, schema, false)
 	if err != nil {
@@ -84,7 +87,7 @@ func work(ctx context.Context, url string, serve int) error {
 	defer db.Close()
 	p := newPipeline(logger, NewQueue(db, "incoming", lease), NewQueue(db, "priced", lease), &store{db})
 	if serve > 0 {
-		show(serve, p)
+		show(serve, first, p)
 	}
 	supervise(ctx, logger, p)
 	return nil
@@ -108,12 +111,12 @@ func demo(ctx context.Context, url string, events, serve int) error {
 			_ = w.Wait()
 		}
 	}()
-	for i := range 3 {
+	for i := range processes {
 		port := 0
 		if serve > 0 {
 			port = serve + i
 		}
-		w := exec.Command(os.Args[0], "-worker", "-serve", fmt.Sprint(port))
+		w := exec.Command(os.Args[0], "-worker", "-serve", fmt.Sprint(port), "-first", fmt.Sprint(serve))
 		w.Stdout, w.Stderr = os.Stdout, os.Stderr
 		if err := w.Start(); err != nil {
 			return err
@@ -183,11 +186,16 @@ func stop(workers []*exec.Cmd) (err error) {
 	return err
 }
 
-// show serves the dashboard of the pipeline on the port.
-func show(port int, p *pipe.Pipeline) {
-	http.Handle("/pipeline/", http.StripPrefix("/pipeline", dashboard.Handler(fmt.Sprint("postgres, process ", os.Getpid()), p)))
+// show serves the dashboard of the pipeline on the port, with links to the ones of the other processes.
+func show(port, first int, p *pipe.Pipeline) {
+	var links []dashboard.Option
+	for i := range processes {
+		links = append(links, dashboard.Link(fmt.Sprintf("process %d", i+1), fmt.Sprintf("http://localhost:%d/pipeline/", first+i)))
+	}
+	name := fmt.Sprintf("postgres, process %d", port-first+1)
+	http.Handle("/pipeline/", http.StripPrefix("/pipeline", dashboard.Handler(name, p, links...)))
 	addr := fmt.Sprintf("localhost:%d", port)
-	fmt.Printf("process %d: http://%s/pipeline/\n", os.Getpid(), addr)
+	fmt.Printf("process %d, watch it on http://%s/pipeline/, stop it with: kill -9 %d\n", port-first+1, addr, os.Getpid())
 	go func() { fmt.Println("err:", http.ListenAndServe(addr, nil)) }()
 }
 

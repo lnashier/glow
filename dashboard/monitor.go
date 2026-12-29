@@ -57,8 +57,8 @@ func (m *Monitor) Option() glow.NetworkOpt {
 }
 
 // Handler returns the page of the network. The name is its title. See the function [Handler] for how to serve it.
-func (m *Monitor) Handler(name string) http.Handler {
-	return handler(func(now time.Duration) stats { return m.read(name, now) })
+func (m *Monitor) Handler(name string, opt ...Option) http.Handler {
+	return handler(func(now time.Duration) stats { return m.read(name, now) }, opt)
 }
 
 // measure is the middleware. The network calls it when a node starts.

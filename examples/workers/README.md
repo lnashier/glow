@@ -21,5 +21,5 @@ To watch the five processes on the [dashboard](../../docs/dashboard.md), let the
 go run . -serve 8080
 ```
 
-Each process has a page of its own. The three that transcribe are on http://localhost:8080/pipeline/ and the next two ports, and the two
-that store on 8083 and 8084.
+Then open http://localhost:8080/pipeline/, and press `Ctrl+C` to stop. Each process has a page of its own, on the ports 8080 to 8084, and
+the links at the top lead to the others. The first three transcribe, and the last two store.

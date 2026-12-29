@@ -29,6 +29,9 @@ import (
 // The server delivers a message again if nobody has extended its lease for this long.
 const lease = time.Second
 
+// programs has the program that each of the processes runs.
+var programs = []string{"transcribe", "transcribe", "transcribe", "store", "store"}
+
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
@@ -36,6 +39,7 @@ func main() {
 	// In your program, this is your own queue. See the guide to bring one.
 	queue := func(name string) pipe.Queue { return queueserver.NewClient(flag.Arg(1)+"/"+name, lease) }
 	serve := flag.Int("serve", 0, "go on to publish recordings, and show the pipeline of each process on this port and the next ones")
+	first := flag.Int("first", 0, "port of the first process, used by the example itself")
 	flag.Parse()
 
 	var err error
@@ -43,9 +47,9 @@ func main() {
 	case flag.NArg() == 0:
 		err = demo(ctx, *serve)
 	case flag.NArg() == 2 && flag.Arg(0) == "transcribe":
-		err = transcribe(ctx, *serve, queue("uploads"), queue("texts"))
+		err = transcribe(ctx, *serve, *first, queue("uploads"), queue("texts"))
 	case flag.NArg() == 2 && flag.Arg(0) == "store":
-		err = store(ctx, *serve, queue("texts"))
+		err = store(ctx, *serve, *first, queue("texts"))
 	default:
 		err = fmt.Errorf("usage: workers [transcribe|store <url of the queues>]")
 	}
@@ -73,12 +77,12 @@ func demo(ctx context.Context, serve int) error {
 
 	d := &database{stored: make(map[string]int)}
 	var workers []*exec.Cmd
-	for i, program := range []string{"transcribe", "transcribe", "transcribe", "store", "store"} {
+	for i, program := range programs {
 		port := 0
 		if serve > 0 {
 			port = serve + i
 		}
-		w, err := d.start(port, program, "http://"+l.Addr().String())
+		w, err := d.start(port, serve, program, "http://"+l.Addr().String())
 		if err != nil {
 			return err
 		}
@@ -127,8 +131,8 @@ type database struct {
 	stored  map[string]int
 }
 
-func (d *database) start(port int, program, url string) (*exec.Cmd, error) {
-	w := exec.Command(os.Args[0], "-serve", fmt.Sprint(port), program, url)
+func (d *database) start(port, first int, program, url string) (*exec.Cmd, error) {
+	w := exec.Command(os.Args[0], "-serve", fmt.Sprint(port), "-first", fmt.Sprint(first), program, url)
 	w.Stderr = os.Stderr
 	out, err := w.StdoutPipe()
 	if err != nil {
@@ -182,9 +186,13 @@ func publish(ctx context.Context, queue pipe.Queue, first, n int) error {
 	return nil
 }
 
-// show serves the dashboard of the pipeline on the port.
-func show(port int, program string, p *pipe.Pipeline) {
-	http.Handle("/pipeline/", http.StripPrefix("/pipeline", dashboard.Handler("workers: "+program, p)))
+// show serves the dashboard of the pipeline on the port, with links to the ones of the other processes.
+func show(port, first int, program string, p *pipe.Pipeline) {
+	var links []dashboard.Option
+	for i, name := range programs {
+		links = append(links, dashboard.Link(fmt.Sprintf("%d: %s", i+1, name), fmt.Sprintf("http://localhost:%d/pipeline/", first+i)))
+	}
+	http.Handle("/pipeline/", http.StripPrefix("/pipeline", dashboard.Handler("workers: "+program, p, links...)))
 	addr := fmt.Sprintf("localhost:%d", port)
 	fmt.Printf("watch it on http://%s/pipeline/\n", addr)
 	go func() { fmt.Println("err:", http.ListenAndServe(addr, nil)) }()

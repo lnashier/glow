@@ -26,12 +26,19 @@ type stats struct {
 	Kind    string  `json:"kind"` // pipeline or network
 	Problem string  `json:"problem,omitempty"`
 	Failure *failed `json:"failure,omitempty"`
+	Links   []link  `json:"links,omitempty"`
 
 	Name   string  `json:"name"`
 	Now    float64 `json:"now"` // grows steadily, for the rates
 	Uptime float64 `json:"uptime"`
 	Steps  []step  `json:"steps"`
 	Edges  []edge  `json:"edges"`
+}
+
+// link leads to another page.
+type link struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
 }
 
 // failed tells which node of a network has failed. The text of the error could contain data, so it is left out.
@@ -86,13 +93,33 @@ type edge struct {
 }
 
 // Handler returns the page of a pipeline. The name is its title. Each process shows only what it does itself, so when several of
-// them share the work, each one has a page of its own.
-func Handler(name string, p *pipe.Pipeline) http.Handler {
-	return handler(func(now time.Duration) stats { return read(name, p, now) })
+// them share the work, each one has a page of its own. Use [Link] to get from one to the next.
+func Handler(name string, p *pipe.Pipeline, opt ...Option) http.Handler {
+	return handler(func(now time.Duration) stats { return read(name, p, now) }, opt)
+}
+
+// Option configures a page.
+type Option func(*page)
+
+// page is what the options change.
+type page struct {
+	links []link
+}
+
+// Link adds a link to another page at the top, for example to the one of another process. Give every page the same links: the one
+// that leads to the page itself is shown as the current one. The URL can be relative.
+func Link(name, url string) Option {
+	return func(p *page) {
+		p.links = append(p.links, link{name, url})
+	}
 }
 
 // handler serves the page, which gets its numbers from read.
-func handler(read func(now time.Duration) stats) http.Handler {
+func handler(read func(now time.Duration) stats, opt []Option) http.Handler {
+	var p page
+	for _, o := range opt {
+		o(&p)
+	}
 	start := time.Now()
 	mux := http.NewServeMux()
 	for path, file := range map[string]string{
@@ -109,7 +136,9 @@ func handler(read func(now time.Duration) stats) http.Handler {
 	mux.HandleFunc("GET /stats", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(read(time.Since(start)))
+		all := read(time.Since(start))
+		all.Links = p.links
+		_ = json.NewEncoder(w).Encode(all)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Only the files above, so that nothing else could run on the page

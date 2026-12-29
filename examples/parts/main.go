@@ -32,21 +32,25 @@ const (
 	lease  = time.Second
 )
 
+// several has the part that each of the processes runs.
+var several = []string{"resize", "resize", "store", "store"}
+
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
 	serve := flag.Int("serve", 0, "go on to publish photos, and show the pipeline of each process on this port and the next ones")
+	first := flag.Int("first", 0, "port of the first process, used by the example itself")
 	flag.Parse()
 
 	var err error
 	switch {
 	case flag.NArg() == 0 && *serve > 0:
-		_, err = run(ctx, *serve, "resize", "resize", "store", "store")
+		_, err = run(ctx, *serve, several...)
 	case flag.NArg() == 0:
 		err = demo(ctx)
 	case flag.NArg() == 2:
-		err = worker(ctx, *serve, flag.Arg(0), flag.Arg(1))
+		err = worker(ctx, *serve, *first, flag.Arg(0), flag.Arg(1))
 	default:
 		err = fmt.Errorf("usage: parts [<url of the server> all|<part>]")
 	}
@@ -57,7 +61,7 @@ func main() {
 }
 
 // worker is a process that runs the pipeline, or a part of it.
-func worker(ctx context.Context, serve int, url, part string) error {
+func worker(ctx context.Context, serve, first int, url, part string) error {
 	// In your program, these are your own
 	queues := Queues{
 		Photos:   queueserver.NewClient(url+"/photos", lease),
@@ -65,7 +69,7 @@ func worker(ctx context.Context, serve int, url, part string) error {
 	}
 	p := newPipeline(queues, queueserver.NewLimitClient(url+"/limit"))
 	if serve > 0 {
-		show(serve, part, p)
+		show(serve, first, part, p)
 	}
 	if part == "all" {
 		return p.Run(ctx)
@@ -78,12 +82,12 @@ func demo(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	several, err := run(ctx, 0, "resize", "resize", "store", "store")
+	spread, err := run(ctx, 0, several...)
 	if err != nil || ctx.Err() != nil {
 		return err
 	}
-	if len(one) != photos || !maps.Equal(one, several) {
-		return fmt.Errorf("results differ: %d and %d previews", len(one), len(several))
+	if len(one) != photos || !maps.Equal(one, spread) {
+		return fmt.Errorf("results differ: %d and %d previews", len(one), len(spread))
 	}
 	fmt.Println("the results are the same")
 	return nil
@@ -126,7 +130,7 @@ func run(ctx context.Context, serve int, parts ...string) (map[string]string, er
 		if serve > 0 {
 			port = serve + i
 		}
-		w := exec.Command(os.Args[0], "-serve", fmt.Sprint(port), "http://"+l.Addr().String(), part)
+		w := exec.Command(os.Args[0], "-serve", fmt.Sprint(port), "-first", fmt.Sprint(serve), "http://"+l.Addr().String(), part)
 		w.Stderr = os.Stderr
 		out, err := w.StdoutPipe()
 		if err != nil {
@@ -184,9 +188,13 @@ func publish(ctx context.Context, queue pipe.Queue, first, n int) error {
 	return nil
 }
 
-// show serves the dashboard of the pipeline on the port.
-func show(port int, part string, p *pipe.Pipeline) {
-	http.Handle("/pipeline/", http.StripPrefix("/pipeline", dashboard.Handler("parts: "+part, p)))
+// show serves the dashboard of the pipeline on the port, with links to the ones of the other processes.
+func show(port, first int, part string, p *pipe.Pipeline) {
+	var links []dashboard.Option
+	for i, name := range several {
+		links = append(links, dashboard.Link(fmt.Sprintf("%d: %s", i+1, name), fmt.Sprintf("http://localhost:%d/pipeline/", first+i)))
+	}
+	http.Handle("/pipeline/", http.StripPrefix("/pipeline", dashboard.Handler("parts: "+part, p, links...)))
 	addr := fmt.Sprintf("localhost:%d", port)
 	fmt.Printf("watch it on http://%s/pipeline/\n", addr)
 	go func() { fmt.Println("err:", http.ListenAndServe(addr, nil)) }()

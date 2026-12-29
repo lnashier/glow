@@ -65,7 +65,8 @@ For a pipeline, use `dashboard.Handler`. A monitor would show its nodes instead 
 
 - **There is no access control.** Whoever can open the page sees the names and the numbers of the steps, but never the data of the
   items, and can't change anything. Serve it on an internal address, or put your own check in front of it.
-- **It shows one process.** When several of them share the work, each one has a page of its own. To add them up, and to look back in
+- **It shows one process.** When several of them share the work, each one has a page of its own. To get from one to the next, give all
+  of them the same links, such as `dashboard.Link("worker 2", "http://10.0.0.2:8080/pipeline/")` after the pipeline. To add them up, and to look back in
   time, send the values to a metrics system, see [metrics](metrics.md#export-the-values).
 - **It costs next to nothing.** The page asks for new numbers once per second, and only while somebody looks at it.
 - **Give your steps a `Key`**, so that they have names you know.

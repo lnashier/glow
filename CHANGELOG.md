@@ -6,6 +6,7 @@
 
 - Package `dashboard` shows a pipeline on a web page while it runs: how the steps are connected, how fast they are, what fails, and
   which step is the slowest. See [the guide](docs/dashboard.md).
+- `dashboard.Link` adds a link to another page, for example to the one of another process.
 - `dashboard.Monitor` does the same for networks made with `glow` or `typed`, also with cycles.
 - `Pipeline.Edges` returns how the steps are connected.
 - `LinkOf` tells a node function and a middleware which link an item came from.

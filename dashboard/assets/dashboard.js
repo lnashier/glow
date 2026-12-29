@@ -241,6 +241,7 @@ function update(data) {
   document.documentElement.classList.toggle("network", network);
   $("problem").hidden = !data.problem;
   $("problem").textContent = data.problem ?? "";
+  links(data.links ?? []);
   const next = JSON.stringify([data.steps.map(s => [s.key, s.replicas, s.distributor]), data.edges.map(e => ({ ...e, items: 0 }))]);
   if (next !== shape) {
     samples = [];
@@ -286,6 +287,21 @@ function update(data) {
   if (hovered) tip();
 }
 
+let linked = ""; // the links that are shown
+
+function links(all) {
+  const next = JSON.stringify(all);
+  if (next === linked) return;
+  linked = next;
+  $("links").hidden = all.length === 0;
+  $("links").replaceChildren(...all.map(({ name, url }) => {
+    const a = make("a", "", name), here = new URL(url, location.href);
+    a.href = url;
+    if (here.origin === location.origin && here.pathname === location.pathname) a.setAttribute("aria-current", "page");
+    return a;
+  }));
+}
+
 function summary(data, running) {
   // The function of a first step also waits for its input, so being busy doesn't mean that it is slow
   let slowest = null, most = 0;
@@ -308,7 +324,9 @@ function summary(data, running) {
     : stuck ? "Nodes wait for each other, nothing moves" : !slowest ? `Every ${network ? "node" : "step"} has time left` : why(slowest);
 
   const targets = new Set(data.edges.map(e => e.to));
-  const first = data.steps.filter(s => !targets.has(s.key));
+  let first = data.steps.filter(s => !targets.has(s.key));
+  // A process that runs only a later part reads from the queue before it
+  if (first.every(s => s.out === 0)) first = data.steps.filter(s => !fed.has(s.key) && s.out > 0);
   const sum = f => first.reduce((n, s) => n + f(s), 0);
   $("read").textContent = known ? rate(sum(s => now.get(s.key).outRate)) : "–";
   $("read-total").textContent = count(sum(s => s.out)) + " in total";

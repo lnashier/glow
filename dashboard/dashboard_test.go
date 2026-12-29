@@ -134,3 +134,22 @@ func TestStats(t *testing.T) {
 		t.Errorf("got uptime %v, now %v", got.Uptime, got.Now)
 	}
 }
+
+func TestLinks(t *testing.T) {
+	links := []dashboard.Option{dashboard.Link("first", "http://localhost:8080/pipeline/"), dashboard.Link("<second>", "../other/")}
+	want := `"links":[{"name":"first","url":"http://localhost:8080/pipeline/"},{"name":"\u003csecond\u003e","url":"../other/"}]`
+	for name, tc := range map[string]struct {
+		handler http.Handler
+		want    bool
+	}{
+		"pipeline":      {dashboard.Handler("x", pipe.New(), links...), true},
+		"network":       {dashboard.NewMonitor().Handler("x", links...), true},
+		"without links": {dashboard.Handler("x", pipe.New()), false},
+	} {
+		w := httptest.NewRecorder()
+		tc.handler.ServeHTTP(w, httptest.NewRequest("GET", "/stats", nil))
+		if body := w.Body.String(); strings.Contains(body, want) != tc.want || strings.Contains(body, `"links"`) != tc.want {
+			t.Errorf("%s: %s", name, body)
+		}
+	}
+}

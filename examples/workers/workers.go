@@ -24,7 +24,7 @@ type Transcript struct {
 
 // transcribe is the first program. It reads recordings from one queue, and publishes transcripts to another one.
 // Any number of copies can run at the same time.
-func transcribe(ctx context.Context, serve int, uploads, texts pipe.Queue) error {
+func transcribe(ctx context.Context, serve, first int, uploads, texts pipe.Queue) error {
 	p := pipe.New(glow.StopOnDone(), glow.StopGracetime(5*time.Second))
 
 	// Work that is slow needs few items in progress, so that other copies can take the rest
@@ -41,7 +41,7 @@ func transcribe(ctx context.Context, serve int, uploads, texts pipe.Queue) error
 	}, pipe.Key("publish"), pipe.Retry(5, pipe.Exponential(10*time.Millisecond, time.Second)))
 
 	if serve > 0 {
-		show(serve, "transcribe", p)
+		show(serve, first, "transcribe", p)
 	}
 	return p.Run(ctx)
 }
@@ -62,7 +62,7 @@ func toMessage(ctx context.Context, t Transcript, emit pipe.Emit[pipe.Message]) 
 }
 
 // store is the second program. It reads transcripts, and stores them.
-func store(ctx context.Context, serve int, texts pipe.Queue) error {
+func store(ctx context.Context, serve, first int, texts pipe.Queue) error {
 	p := pipe.New(glow.StopOnDone(), glow.StopGracetime(5*time.Second))
 
 	transcripts, unreadable := pipe.Decode(pipe.Consume(p, texts, pipe.Key("receive")), transcriptCodec, pipe.Key("decode"))
@@ -80,7 +80,7 @@ func store(ctx context.Context, serve int, texts pipe.Queue) error {
 	unstored.Redeliver(pipe.Exponential(10*time.Millisecond, time.Second), pipe.Uncounted(), pipe.Key("unstored"))
 
 	if serve > 0 {
-		show(serve, "store", p)
+		show(serve, first, "store", p)
 	}
 	return p.Run(ctx)
 }

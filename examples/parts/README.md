@@ -19,5 +19,5 @@ To watch the four processes on the [dashboard](../../docs/dashboard.md), let the
 go run . -serve 8080
 ```
 
-Each process has a page of its own, from http://localhost:8080/pipeline/ to http://localhost:8083/pipeline/. All of them show the whole
-pipeline, but only the steps of their part have something to do.
+Then open http://localhost:8080/pipeline/, and press `Ctrl+C` to stop. Each process has a page of its own, on the ports 8080 to 8083, and
+the links at the top lead to the others. All of them show the whole pipeline, but only the steps of their part have something to do.
