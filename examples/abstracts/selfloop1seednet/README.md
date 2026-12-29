@@ -16,3 +16,14 @@ dot -Tsvg -o shapes/network-tally.svg bin/network-tally.gv
 ```
 
 ![](shapes/network-tally.svg)
+
+#### Watch it
+
+```shell
+go run . -serve 8080
+```
+
+Then open http://localhost:8080/network/ to see the network on the [dashboard](../../../docs/dashboard.md#networks), and press `Ctrl+C` to stop.
+
+The seed sends a single item after five seconds, and is done. `node-2` works on it for a second and sends it back to itself, again and
+again. That link is the small loop at its side, and it keeps `node-2` busy all the time.

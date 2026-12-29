@@ -51,7 +51,9 @@ It looks like the page of a pipeline, with these differences:
 - **An error ends the session.** The page tells which node has failed and when, but not the error, because that could contain an item.
   You get it from `Start`.
 - **A node with a `StreamFunc` has a dotted line instead of a bar.** It reads the items itself, so nobody knows when it works.
-- **A node says "left"** after it has returned `ErrNodeGoingAway`, and "done" when it has nothing left to do.
+- **A node says "left"** after it has returned `ErrNodeGoingAway`, and "done" when it has nothing left to do. A node without
+  any link that is in use says "not used".
+- **"Stuck"** means that nodes wait for each other and nothing moves anymore. That can happen in a cycle without enough buffer.
 - **Networks with more than 100 nodes or 1000 links** are not drawn. The table still has all the numbers.
 
 Use one monitor for each network. If you have other middleware, put the option of the monitor first to include the time it takes.

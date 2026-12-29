@@ -62,7 +62,7 @@ type step struct {
 	Lanes       []lanes `json:"lanes,omitempty"`
 	Distributor bool    `json:"distributor,omitempty"`
 	Stream      bool    `json:"stream,omitempty"` // its times are not known
-	State       string  `json:"state,omitempty"`  // left, failed or done
+	State       string  `json:"state,omitempty"`  // left, failed, done or unused
 }
 
 // lanes has the numbers of a node for the items of one link.

@@ -3,26 +3,45 @@ package main
 import (
 	"bufio"
 	"context"
+	"flag"
 	"fmt"
+	"net/http"
 	"os"
+	"os/signal"
 	"strings"
 	"sync/atomic"
+	"syscall"
+	"time"
 
 	"github.com/lnashier/glow"
+	"github.com/lnashier/glow/dashboard"
 	"github.com/lnashier/glow/typed"
 )
 
 func main() {
-	if err := run(); err != nil {
+	serve := flag.Int("serve", 0, "count the same file again and again, and show the network on this port")
+	flag.Parse()
+	if err := run(*serve); err != nil {
 		fmt.Println("err:", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	net := glow.New(glow.PreventCycles())
+func run(serve int) error {
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+	opt := []glow.NetworkOpt{glow.PreventCycles(), glow.StopOnDone(), glow.StopGracetime(time.Second)}
 
-	lines, err := typed.AddSource(net, "lines", readLines, glow.Distributor())
+	read := readLines
+	if serve > 0 {
+		read = again(readLines)
+		monitor := dashboard.NewMonitor()
+		opt = append(opt, monitor.Option())
+		show(serve, monitor)
+	}
+	net := glow.New(opt...)
+
+	lines, err := typed.AddSource(net, "lines", read, glow.Distributor())
 	if err != nil {
 		return err
 	}
@@ -53,11 +72,32 @@ func run() error {
 	if err = net.Draw("bin/network.gv"); err != nil {
 		return err
 	}
-	if err = net.Start(context.Background()); err != nil {
+	if err = net.Start(ctx); err != nil {
 		return err
 	}
 	fmt.Println("Count:", total.Load())
 	return net.Draw("bin/network-tally.gv")
+}
+
+// again calls read again and again until the network is stopped, so that there is something to watch.
+func again(read func(context.Context, typed.Emit[string]) error) func(context.Context, typed.Emit[string]) error {
+	return func(ctx context.Context, emit typed.Emit[string]) error {
+		for ctx.Err() == nil {
+			if err := read(ctx, emit); err != nil {
+				return err
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return nil
+	}
+}
+
+// show serves the dashboard on the port.
+func show(port int, monitor *dashboard.Monitor) {
+	http.Handle("/network/", http.StripPrefix("/network", monitor.Handler("typedwordcount")))
+	addr := fmt.Sprintf("localhost:%d", port)
+	fmt.Printf("watch it on http://%s/network/, and stop it with Ctrl+C\n", addr)
+	go func() { fmt.Println("err:", http.ListenAndServe(addr, nil)) }()
 }
 
 func readLines(_ context.Context, emit typed.Emit[string]) error {

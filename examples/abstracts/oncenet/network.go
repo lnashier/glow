@@ -15,7 +15,7 @@ var nodeInCounts sync.Map
 var nodeOutCounts sync.Map
 
 func Run() {
-	net := Network()
+	net := Network(options()...)
 	net.Draw("bin/network.gv")
 	goarc.Up(goarc.ServiceFunc(func(starting bool) error {
 		if starting {
@@ -25,10 +25,11 @@ func Run() {
 	}))
 	net.Draw("bin/network-tally.gv")
 	PrintResults()
+	hold()
 }
 
-func Network() *glow.Network {
-	n := glow.New(glow.Verbose())
+func Network(opt ...glow.NetworkOpt) *glow.Network {
+	n := glow.New(opt...)
 
 	node1ID := "node-1"
 	seedCounts.Store(node1ID, 0)

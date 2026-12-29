@@ -15,3 +15,14 @@ dot -Tsvg -o shapes/network-tally.svg bin/network-tally.gv
 ```
 
 ![](shapes/network-tally.svg)
+
+#### Watch it
+
+```shell
+go run . -serve 8080
+```
+
+Then open http://localhost:8080/network/ to see the network on the [dashboard](../../../docs/dashboard.md#networks), and press `Ctrl+C` to stop.
+
+There is nothing to see, and that is the point: nobody sends anything to the node, so it stays idle. The small loop at its side is the link
+to itself.

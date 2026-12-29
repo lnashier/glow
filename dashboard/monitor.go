@@ -354,6 +354,9 @@ func (m *Monitor) read(name string, now time.Duration) stats {
 		if s.Stream {
 			s.In = in[node.Key()]
 		}
+		if s.Replicas == 0 && !slices.ContainsFunc(m.net.Egress(node.Key()), func(l *glow.Link) bool { return !l.Paused() }) {
+			s.State = "unused" // what it did before doesn't matter
+		}
 		all.Steps = append(all.Steps, s)
 	}
 	return all

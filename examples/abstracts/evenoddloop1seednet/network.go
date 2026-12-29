@@ -15,7 +15,7 @@ var nodeInCounts sync.Map
 var nodeOutCounts sync.Map
 
 func Run() {
-	net := Network()
+	net := Network(options()...)
 	net.Draw("bin/network.gv")
 	goarc.Up(goarc.ServiceFunc(func(starting bool) error {
 		if starting {
@@ -74,8 +74,8 @@ func addNode(net *glow.Network, keygen func() string, opt ...glow.NodeOpt) (stri
 	return net.AddNode(append(opt, glow.Key(nodeID))...)
 }
 
-func Network() *glow.Network {
-	n := glow.New(glow.Verbose())
+func Network(opt ...glow.NetworkOpt) *glow.Network {
+	n := glow.New(opt...)
 
 	nodeCount := -1
 	keygen := func() string {

@@ -16,7 +16,7 @@ var node2InCounts []string
 var node2OutCounts []string
 
 func Run() {
-	net := Network()
+	net := Network(options()...)
 	net.Draw("bin/network.gv")
 	goarc.Up(goarc.ServiceFunc(func(starting bool) error {
 		if starting {
@@ -28,14 +28,14 @@ func Run() {
 	PrintResults()
 }
 
-func Network() *glow.Network {
+func Network(opt ...glow.NetworkOpt) *glow.Network {
 	nodeCount := -1
 	keygen := func() string {
 		nodeCount++
 		return fmt.Sprintf("node-%d", nodeCount)
 	}
 
-	n := glow.New(glow.Verbose())
+	n := glow.New(opt...)
 
 	node0count := 0
 	node0, err := n.AddNode(glow.BasicFunc(func(ctx context.Context, _ any) (any, error) {

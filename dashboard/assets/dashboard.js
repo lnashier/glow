@@ -231,7 +231,7 @@ function tip() {
 
 // --- what is shown ---
 
-const words = { left: "has left", failed: "has failed", done: "is done" };
+const words = { left: "has left", failed: "has failed", done: "is done", unused: "is not used" };
 
 // used returns what a step can do. Nodes of a network don't wait for limits or retries.
 const used = () => network ? states.filter(([state]) => state !== "waiting") : states;
@@ -268,7 +268,7 @@ function update(data) {
     if (!b) continue;
     const speed = rate(Math.max(d.inRate, d.outRate));
     b.speed.textContent = speed + "/s";
-    b.note.textContent = s.failed > 0 ? "⚠ " + count(s.failed) + " failed" : s.state === "failed" ? "⚠ failed" : running && s.state ? words[s.state].split(" ").at(-1) : "";
+    b.note.textContent = s.failed > 0 ? "⚠ " + count(s.failed) + " failed" : s.state === "failed" ? "⚠ failed" : running && s.state ? words[s.state].replace(/^\w+ /, "") : "";
     b.note.className = s.failed > 0 || s.state === "failed" ? "bad" : "";
     b.split.classList.toggle("unknown", s.stream === true);
     states.forEach(([state], i) => {
@@ -299,10 +299,13 @@ function summary(data, running) {
   shown = slowest?.step.key;
   const known = samples.length > 1;
   boxes.forEach((b, key) => b.box.classList.toggle("slowest", slowest?.step.key === key));
-  $("slowest").textContent = slowest ? slowest.step.key : known ? "None" : "–";
+  // In a cycle, all nodes can end up waiting for each other
+  const stuck = known && network && running && !slowest && [...now.values()].some(d => d.share.blocked > 0.95) &&
+    [...now.values()].every(d => d.inRate === 0 && d.outRate === 0);
+  $("slowest").textContent = slowest ? slowest.step.key : stuck ? "⚠ Stuck" : known ? "None" : "–";
   $("slowest").title = slowest ? slowest.step.key : "";
   $("slowest-why").textContent = !known ? "Measuring…" : !running ? `The ${network ? "network" : "pipeline"} is not running`
-    : !slowest ? `Every ${network ? "node" : "step"} has time left` : why(slowest);
+    : stuck ? "Nodes wait for each other, nothing moves" : !slowest ? `Every ${network ? "node" : "step"} has time left` : why(slowest);
 
   const targets = new Set(data.edges.map(e => e.to));
   const first = data.steps.filter(s => !targets.has(s.key));

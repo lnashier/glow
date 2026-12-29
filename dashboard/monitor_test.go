@@ -240,6 +240,14 @@ func TestMonitorChangedLinks(t *testing.T) {
 		must(n.PauseLink("b", "join"))
 		must(n.AddLink("b", "end"))
 		session("one paused", 1)
+		if s := nodeOf(t, m, "b"); s.State != "done" {
+			t.Errorf("got %+v", s)
+		}
+		must(n.PauseLink("b", "end"))
+		if s := nodeOf(t, m, "b"); s.State != "unused" {
+			t.Errorf("all links are paused: %+v", s)
+		}
+		must(n.ResumeLink("b", "end"))
 		must(n.ResumeLink("b", "join"))
 		session("resumed", 2)
 		must(n.RemoveLink("a", "join"))

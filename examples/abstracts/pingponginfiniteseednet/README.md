@@ -16,3 +16,14 @@ dot -Tsvg -o shapes/network-tally.svg bin/network-tally.gv
 ```
 
 ![](shapes/network-tally.svg)
+
+#### Watch it
+
+```shell
+go run . -serve 8080
+```
+
+Then open http://localhost:8080/network/ to see the network on the [dashboard](../../../docs/dashboard.md#networks), and press `Ctrl+C` to stop.
+
+This is what a deadlock looks like. The seed keeps sending, until every node waits for the next one. After a few seconds, all bars are green,
+which means blocked, the numbers at the links are zero, and the page says "Stuck".

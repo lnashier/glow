@@ -15,7 +15,7 @@ var nodeInCounts sync.Map
 var nodeOutCounts sync.Map
 
 func Run() {
-	net := Network()
+	net := Network(options()...)
 
 	fmt.Println("Saving network")
 	net.Draw("bin/network.gv")
@@ -105,8 +105,8 @@ func Run() {
 	PrintResults()
 }
 
-func Network() *glow.Network {
-	net := glow.New(glow.Verbose(), glow.IgnoreIsolatedNodes())
+func Network(opt ...glow.NetworkOpt) *glow.Network {
+	net := glow.New(append(opt, glow.IgnoreIsolatedNodes())...)
 
 	node1ID := "node1"
 	addSeed(net, node1ID, glow.Distributor())

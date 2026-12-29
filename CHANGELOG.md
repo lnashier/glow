@@ -10,7 +10,7 @@
 - `Pipeline.Edges` returns how the steps are connected.
 - `LinkOf` tells a node function and a middleware which link an item came from.
 - `Link.Paused` and `Node.Distributor`.
-- An example with a cycle, `crawler`.
+- An example with a cycle, `crawler`. All examples can show the dashboard.
 
 ## v0.5.0 (2026-12-28)
 
