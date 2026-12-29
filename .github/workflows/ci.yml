@@ -130,3 +130,28 @@ jobs:
         run: cd examples/ownqueue && go test -race ./...
       - name: Test the queue and the service in PostgreSQL
         run: cd examples/postgres && go vet . && go test -race -v .
+
+  sqs:
+    name: Example with Amazon SQS
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      elasticmq: # a local server with the API of SQS
+        image: softwaremill/elasticmq-native:1.7.1
+        ports:
+          - 9324:9324
+        options: --health-cmd "wget -q -O /dev/null 'http://127.0.0.1:9324/?Action=ListQueues'" --health-interval 1s --health-retries 30
+    env:
+      SQS_ENDPOINT: http://localhost:9324
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache-dependency-path: examples/sqs/go.sum
+      - name: Test the adapter and the service
+        run: cd examples/sqs && test -z "$(gofmt -l . | tee /dev/stderr)" && go vet . && go test -race .
+      # run.sh would tell it to stop after 3 seconds, before it checks the result
+      - name: Run the example to its end
+        if: ${{ !cancelled() }}
+        run: cd examples/sqs && go run .

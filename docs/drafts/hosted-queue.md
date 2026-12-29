@@ -1,6 +1,6 @@
 # Plan: an example with a hosted queue
 
-Status: written on 2026-12-28, approved on the same day. Steps 0 to 2 are done, see [the results](#results-of-step-0). Statements about SQS, Kafka and their
+Status: written on 2026-12-28, approved on the same day. Steps 0 to 3 are done, see [the results](#results-of-step-0). Statements about SQS, Kafka and their
 clients are from their documentation. The ones about ElasticMQ were tried with version 1.7.1.
 
 ## Summary
@@ -263,7 +263,7 @@ Each one ends with something that works.
 1. **The adapter** and its tests, standard and FIFO. Before that, `queuetest.RunKeyed` gets the test that is missing. Done.
 2. **The service**, the store, three processes, the kill, the dashboard, the README, and links in the lists of examples in the main README and
    `examples/README.md`. Done.
-3. **CI**, with the step of its own, and `run.sh`.
+3. **CI**, with the step of its own, and `run.sh`. Done, as a job of its own, so that it runs next to the other examples.
 4. **The guides**: a link and the general surprises in `docs/queues.md` and `docs/shared-queue.md`, the answers to the four points
    above, and the changelog.
 
