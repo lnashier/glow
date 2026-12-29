@@ -106,6 +106,44 @@ func TestLeaseEnds(t *testing.T) {
 	}
 }
 
+// The process was cut off for too long, and another one has the message. The step that is working on it is told to stop.
+func TestTakenBack(t *testing.T) {
+	const lease = 400 * time.Millisecond
+	db := connectForTest(t)
+	q, other := NewQueue(db, "test", lease), NewQueue(db, "test", lease)
+	if err := q.Publish(t.Context(), pipe.Message{ID: "1", Key: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	p := pipe.New()
+	pipe.Consume(p, q).Capture(func(ctx context.Context, _ pipe.Message) error {
+		defer func() { go p.Stop() }()
+		select {
+		case <-ctx.Done():
+			t.Error("the message was taken back while its lease was extended")
+			return nil
+		case <-time.After(2 * lease):
+		}
+		if _, err := db.Exec(t.Context(), `UPDATE messages SET visible_at = now() - interval '1 second'`); err != nil {
+			return err
+		}
+		if got, err := other.take(t.Context()); len(got) != 1 || err != nil {
+			t.Errorf("the other process has got %d messages, err %v", len(got), err)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * lease):
+			t.Error("the step was not told that another process has the message")
+		}
+		return ctx.Err()
+	})
+	if err := p.Run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if s := p.Stats()[0]; s.Lost != 1 || s.AckFailed != 0 {
+		t.Errorf("got %+v", s)
+	}
+}
+
 // An ack that takes longer than the lease, because it waits for a new connection, must not end the lease early.
 func TestSlowAck(t *testing.T) {
 	const lease = 400 * time.Millisecond

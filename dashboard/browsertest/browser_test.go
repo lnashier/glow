@@ -209,7 +209,7 @@ func serve(t *testing.T, get numbers) string {
 // step makes the numbers of a step. The ones in each grow with every second.
 func step(key string, second float64, each, fixed object) object {
 	s := object{"key": key, "replicas": 1}
-	for _, name := range []string{"in", "out", "retries", "failed", "ackFailed", "limiterFailed", "late", "idle", "busy", "waiting", "blocked", "inFlight", "oldest"} {
+	for _, name := range []string{"in", "out", "retries", "failed", "ackFailed", "lost", "limiterFailed", "late", "idle", "busy", "waiting", "blocked", "inFlight", "oldest"} {
 		s[name] = 0
 	}
 	for name, value := range each {

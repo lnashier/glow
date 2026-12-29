@@ -51,5 +51,7 @@ docker compose down
   itself is not limited by that.
 - **A process looks for messages every 50 ms** when there are none. `LISTEN` and `NOTIFY` would be faster, and need more code.
 - **An account with a lot of events stays with one process.** Others can't help with it, that is what keys are for.
+- **A process that was cut off for longer than the lease** stops working on its messages as soon as it finds out, because others may
+  have them.
 - **The lease is 2 seconds** to make the example quick. Use a longer one, such as 30 seconds, so that a slow network or a busy
   machine doesn't look like a crash.

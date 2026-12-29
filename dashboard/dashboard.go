@@ -56,6 +56,7 @@ type step struct {
 	Retries       int     `json:"retries"`
 	Failed        int     `json:"failed"`
 	AckFailed     int     `json:"ackFailed"`
+	Lost          int     `json:"lost"`
 	LimiterFailed int     `json:"limiterFailed"`
 	Late          int     `json:"late"`
 	Idle          float64 `json:"idle"`
@@ -153,7 +154,7 @@ func read(name string, p *pipe.Pipeline, now time.Duration) stats {
 	for _, s := range p.Stats() {
 		all.Steps = append(all.Steps, step{
 			Key: s.Step, Replicas: s.Replicas, In: s.In, Out: s.Out, Retries: s.Retries, Failed: s.Failed,
-			AckFailed: s.AckFailed, LimiterFailed: s.LimiterFailed, Late: s.Late,
+			AckFailed: s.AckFailed, Lost: s.Lost, LimiterFailed: s.LimiterFailed, Late: s.Late,
 			Idle: s.Idle.Seconds(), Busy: s.Busy.Seconds(), Waiting: s.Waiting.Seconds(), Blocked: s.Blocked.Seconds(),
 			InFlight: s.InFlight, Oldest: s.Oldest.Seconds(),
 		})

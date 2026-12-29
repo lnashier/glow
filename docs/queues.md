@@ -32,21 +32,33 @@ queues: you lease a message for a while, and it is delivered again unless you de
 
 ```go
 func (a *Adapter) Publish(ctx context.Context, messages ...pipe.Message) error {
+	var errs []error // one for each message
 	for batch := range slices.Chunk(messages, maxBatch) {
-		if err := a.service.Send(ctx, batch); err != nil {
-			return fmt.Errorf("send: %w", err)
+		results, err := a.service.Send(ctx, batch)
+		if err != nil {
+			results = slices.Repeat([]error{fmt.Errorf("send: %w", err)}, len(batch)) // the whole call has failed
+		}
+		for _, err := range results {
+			if errors.Is(err, errTooLarge) {
+				err = pipe.Permanent(err) // trying again can't help
+			}
+			errs = append(errs, err)
 		}
 	}
-	return nil
+	return pipe.NewPublishError(errs) // nil if all the errors are nil
 }
 ```
 
 - **Return nil only when all the messages are safe.** The item is acknowledged to its source right after that.
-- If you return an error, some messages may be stored anyway. They are published again with the same IDs.
+- **Tell which messages are not stored**, if the service does. `NewPublishError` takes one error for each message, in the same order, and
+  nil for the ones that are safe. Then `Through` publishes only the others again.
+- If you return any other error, all the messages of the call are published again with the same IDs, also the ones that were stored.
+  That is fine for a queue that stores all or nothing, such as a database. With many small calls, it makes a lot of copies, and if messages
+  fail one by one, a large group may never get through.
 - Return `pipe.ErrQueueFull` when there is no room now, but may be later. `Through` waits then. Any other error ends the run,
   unless the step uses `Retry`.
-- If a message can never be stored, for example because it is too large, return `pipe.Permanent(err)`. Then `Through` finds out
-  which one it is, publishes the others, and counts the attempt only for that one.
+- If a message can never be stored, for example because it is too large, use `pipe.Permanent(err)`. It ends the run, and the attempt counts
+  only for that message. Without a `PublishError`, `Through` has to find out which one it is, by publishing smaller groups.
 - Store the ID, the key, the headers and the body. If the ID is empty, set one that is never used again, such as
   `rand.Text()`.
 - It is called concurrently, and must not keep the body or the headers after it has returned.
@@ -74,6 +86,7 @@ func (a *Adapter) Receive(ctx context.Context, emit func(pipe.Delivery[pipe.Mess
 				Attempt: h.lease.Deliveries,
 				Ack:     h.ack,
 				Release: h.release,
+				Context: h.taken, // see the next step, too
 			}) {
 				// This message and the ones after it still belong to the service
 				for _, h := range held[i:] {
@@ -101,8 +114,11 @@ after `Receive` has returned. If the queue has a timeout, extend it until then:
 ```go
 func (a *Adapter) hold(l Lease) *held {
 	ctx, cancel := context.WithCancel(context.Background()) // not the context of Receive
-	h := &held{service: a.service, lease: l, stop: cancel}
+	taken, lost := context.WithCancel(context.Background())
+	h := &held{service: a.service, lease: l, taken: taken, stop: cancel}
 	h.stopped.Go(func() {
+		defer lost()                      // when we let go of the message, it makes no difference anymore
+		until := time.Now().Add(leaseFor) // the end of the lease
 		ticker := time.NewTicker(leaseFor / 4)
 		defer ticker.Stop()
 		for {
@@ -110,7 +126,15 @@ func (a *Adapter) hold(l Lease) *held {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				_ = h.service.Extend(ctx, l.Receipt, leaseFor)
+				begin := time.Now()
+				err := h.service.Extend(ctx, l.Receipt, leaseFor)
+				switch {
+				case err == nil:
+					until = begin.Add(leaseFor)
+				case errors.Is(err, errReceipt) || time.Now().After(until):
+					return // somebody else has the message, or can get it
+				}
+				// Otherwise, there is time for a few more tries
 			}
 		}
 	})
@@ -119,6 +143,18 @@ func (a *Adapter) hold(l Lease) *held {
 ```
 
 If the process crashes, nobody extends the lease, and the message is delivered again. That is what makes the pipeline safe.
+
+**A lease can also end while the process is alive**, for example because it was cut off from the service for too long. Then another process
+may have the message. `Context` of the delivery tells that to the pipeline: when it is done, steps skip the message, and the context of a
+function that is working on it is done.
+
+- It is optional. Without it, the pipeline finishes its work, and only `Ack` fails.
+- One of `Ack` and `Release` is still called, once the pipeline has let go of the message. It may return an error, that is expected.
+- `Lost` in `Stats` counts these messages. If that happens often, the timeout of the queue is too short.
+- Don't use it to stop work for other reasons. `Receive` returns for that.
+- It is not a lock. Changes still have to be safe to repeat.
+
+`queuetest` can't take a message back, so test this yourself. The [example](../examples/ownqueue/adapter_test.go) has a test for it.
 
 ### 4. Ack and Release
 
@@ -184,7 +220,8 @@ func TestKeys(t *testing.T) {
 ### Other kinds of queues
 
 - **A queue that acknowledges a position, not a message**, such as a partition of a log. Remember which messages are done, and
-  move the position only up to the first one that isn't. To release a message, keep it in the adapter and emit it again.
+  move the position only up to the first one that isn't. To release a message, keep it in the adapter and emit it again. When the
+  partition moves to another process, end the `Context` of its messages, wait until all of them are settled, and then let it go.
 - **A database table.** Mark a row with the time until which it is leased, in the same statement that selects it, so that two
   processes can't get the same one. Deleting the row is `Ack`. The [PostgreSQL example](../examples/postgres/README.md) does that.
 - **A queue that deletes a message when it is delivered.** It can't be used without losing messages in a crash.

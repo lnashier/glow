@@ -54,6 +54,16 @@ type Delivery[T any] struct {
 	Ack func(ctx context.Context) error
 	// Release tells that the item is not done, and has to be delivered again.
 	Release func(ctx context.Context, r Redelivery) error
+
+	// Context is done when the source has taken the item back, for example because another process has it now. It is optional.
+	//
+	// Glow stops working on the item then: steps skip it, and the context of a function that is working on it is done. After
+	// that, Release is called as for any other item. Ack is called instead if everything was done already. Either call may
+	// fail, that is not counted as a failure.
+	//
+	// It saves work, but it is not a lock. A process can lose an item without knowing it, so changes still have to be safe to
+	// repeat.
+	Context context.Context
 }
 
 // Redelivery tells how an item should be delivered again.
@@ -69,6 +79,7 @@ type Redelivery struct {
 // [Stream.Map] that emits nothing. It is delivered again if
 //   - it has reached [Stream.Redeliver],
 //   - only a [Stream.Take] that has enough was left to receive it,
+//   - its [Source] has taken it back, see [Delivery],
 //   - or the run ends before the item is done.
 //
 // [Stream.Collect] and [Stream.Count] acknowledge an item when they receive it. Their results are lost in a crash.
@@ -125,7 +136,7 @@ func consume[T any](p *Pipeline, source Source[T], opt []StepOpt) Stream[T] {
 				}
 				defer func() { <-turn }()
 
-				a := in.accept(receiveCtx, d.ID, d.Attempt, d.Ack, d.Release)
+				a := in.accept(receiveCtx, &accepted{id: d.ID, attempt: d.Attempt, ack: d.Ack, release: d.Release, ticket: ticket{taken: d.Context}})
 				if a == nil {
 					return false
 				}
@@ -248,8 +259,8 @@ func newIntake(ctx context.Context, s *step) *intake {
 	return in
 }
 
-// accept waits until there is room for the item. It returns nil if ctx is done first.
-func (in *intake) accept(ctx context.Context, id string, attempt int, ack func(context.Context) error, release func(context.Context, Redelivery) error) *accepted {
+// accept waits until there is room for the item, and returns it. It returns nil if ctx is done first.
+func (in *intake) accept(ctx context.Context, a *accepted) *accepted {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -258,7 +269,7 @@ func (in *intake) accept(ctx context.Context, id string, attempt int, ack func(c
 	case <-ctx.Done():
 		return nil
 	}
-	a := &accepted{intake: in, since: clock(), id: id, attempt: attempt, ack: ack, release: release}
+	a.intake, a.since = in, clock()
 	a.ticket.owner = a
 	a.origin = origin{ticket: &a.ticket, root: a}
 
@@ -287,11 +298,15 @@ func (a *accepted) settle() {
 // tell calls Ack or Release. It has a goroutine of its own, so that a slow source doesn't block the steps.
 func (a *accepted) tell() {
 	defer a.intake.remove(a)
+	// Look at it before the call, as the source may use the same context to clean up
+	gone, acked := a.ticket.gone(), false
 	var err error
 	switch flags := a.ticket.flags.Load(); {
 	case a.ticket.left.Load() > 0:
 		// The run has ended before the item was done
 		err = a.giveUp(Redelivery{Uncounted: flags&itemFailed == 0})
+	case flags&takenBack != 0:
+		err = a.giveUp(Redelivery{Uncounted: true})
 	case flags&givenBack != 0:
 		r := Redelivery{Uncounted: flags&countIt == 0}
 		times := max(1, a.attempt)
@@ -309,11 +324,15 @@ func (a *accepted) tell() {
 		if a.ack != nil {
 			err = a.ack(a.intake.ctx)
 		}
+		acked = err == nil
 	default:
 		// All of the work was skipped
 		err = a.giveUp(Redelivery{Uncounted: true})
 	}
-	if err != nil {
+	switch {
+	case gone && !acked:
+		a.intake.step.lost.Add(1)
+	case err != nil:
 		a.intake.step.ackFailed.Add(1)
 	}
 }

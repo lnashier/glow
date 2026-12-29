@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -52,7 +53,7 @@ func (c *Client) Receive(ctx context.Context, emit func(pipe.Delivery[pipe.Messa
 			all[i] = c.hold(l.Receipt)
 		}
 		for i, l := range leases {
-			if !emit(pipe.Delivery[pipe.Message]{Item: l.Message, ID: l.Message.ID, Attempt: l.Attempt, Ack: all[i].ack, Release: all[i].release}) {
+			if !emit(pipe.Delivery[pipe.Message]{Item: l.Message, ID: l.Message.ID, Attempt: l.Attempt, Ack: all[i].ack, Release: all[i].release, Context: all[i].taken}) {
 				for _, h := range all[i:] {
 					_ = h.release(context.WithoutCancel(ctx), pipe.Redelivery{Uncounted: true})
 				}
@@ -74,14 +75,18 @@ func (c *Client) KeepsKeys() bool {
 type held struct {
 	client  *Client
 	receipt string
+	taken   context.Context // done when the lease has ended
 	stop    context.CancelFunc
 	stopped sync.WaitGroup
 }
 
 func (c *Client) hold(receipt string) *held {
 	ctx, cancel := context.WithCancel(context.Background())
-	h := &held{client: c, receipt: receipt, stop: cancel}
+	taken, lose := context.WithCancel(context.Background())
+	h := &held{client: c, receipt: receipt, taken: taken, stop: cancel}
 	h.stopped.Go(func() {
+		defer lose()
+		until := time.Now().Add(c.lease)
 		ticker := time.NewTicker(c.lease / 4)
 		defer ticker.Stop()
 		for {
@@ -89,7 +94,14 @@ func (c *Client) hold(receipt string) *held {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				_ = c.call(ctx, "extend", settlement{Receipt: receipt}, nil)
+				begin := time.Now()
+				err := c.call(ctx, "extend", settlement{Receipt: receipt}, nil)
+				switch {
+				case err == nil:
+					until = begin.Add(c.lease)
+				case errors.Is(err, errNoLease) || time.Now().After(until):
+					return
+				}
 			}
 		}
 	})
@@ -125,8 +137,11 @@ func (c *Client) call(ctx context.Context, what string, in, out any) error {
 	if resp.StatusCode != http.StatusOK {
 		text, _ := io.ReadAll(io.LimitReader(resp.Body, 1000))
 		err := fmt.Errorf("%s: %s: %s", what, resp.Status, bytes.TrimSpace(text))
-		if resp.StatusCode == http.StatusInsufficientStorage {
+		switch resp.StatusCode {
+		case http.StatusInsufficientStorage:
 			err = fmt.Errorf("%w: %w", pipe.ErrQueueFull, err)
+		case http.StatusGone:
+			err = fmt.Errorf("%w: %w", errNoLease, err)
 		}
 		return err
 	}

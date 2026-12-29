@@ -50,15 +50,22 @@ type Queue struct {
 	lease time.Duration
 
 	mu        sync.Mutex
-	held      map[string]bool // receipts of the messages in progress
+	held      map[string]*holding // messages in progress by receipt
 	extending bool
+}
+
+// holding tells how long a message in progress belongs to this process.
+type holding struct {
+	until time.Time
+	taken context.Context
+	lose  context.CancelFunc
 }
 
 var _ pipe.KeyedQueue = (*Queue)(nil) // the compiler tells what is missing
 
 // NewQueue returns the queue with the name. When a process crashes, its messages are delivered again after the lease.
 func NewQueue(db *pgxpool.Pool, name string, lease time.Duration) *Queue {
-	return &Queue{db: db, name: name, owner: rand.Text(), lease: lease, held: make(map[string]bool)}
+	return &Queue{db: db, name: name, owner: rand.Text(), lease: lease, held: make(map[string]*holding)}
 }
 
 // KeepsKeys returns true, see the query in take.
@@ -135,7 +142,8 @@ func (q *Queue) Receive(ctx context.Context, emit func(pipe.Delivery[pipe.Messag
 func (q *Queue) take(ctx context.Context) (all []pipe.Delivery[pipe.Message], err error) {
 	ctx, cancel := context.WithTimeout(ctx, q.lease)
 	defer cancel()
-	var receipts []string
+	begin := time.Now()
+	leases := make(map[string]*holding)
 	err = pgx.BeginFunc(ctx, q.db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, q.name); err != nil {
 			return err
@@ -163,13 +171,16 @@ func (q *Queue) take(ctx context.Context) (all []pipe.Delivery[pipe.Message], er
 		var m pipe.Message
 		_, err = pgx.ForEachRow(rows, []any{&receipt, &attempt, &m.ID, &m.Key, &m.Headers, &m.Body}, func() error {
 			receipt := receipt
-			receipts = append(receipts, receipt)
+			l := &holding{until: begin.Add(q.lease)}
+			l.taken, l.lose = context.WithCancel(context.Background())
+			leases[receipt] = l
 			all = append(all, pipe.Delivery[pipe.Message]{
 				Item:    m,
 				ID:      m.ID,
 				Attempt: attempt,
 				Ack:     func(ctx context.Context) error { return q.ack(ctx, receipt) },
 				Release: func(ctx context.Context, r pipe.Redelivery) error { return q.release(ctx, receipt, r) },
+				Context: l.taken,
 			})
 			m = pipe.Message{} // the next row must not use the same map and body
 			return nil
@@ -179,17 +190,15 @@ func (q *Queue) take(ctx context.Context) (all []pipe.Delivery[pipe.Message], er
 	if err != nil {
 		return nil, err
 	}
-	q.hold(receipts)
+	q.hold(leases)
 	return all, nil
 }
 
 // hold extends the leases of the messages until ack or release is done, and that can be long after Receive has returned.
-func (q *Queue) hold(receipts []string) {
+func (q *Queue) hold(leases map[string]*holding) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	for _, r := range receipts {
-		q.held[r] = true
-	}
+	maps.Copy(q.held, leases)
 	if !q.extending && len(q.held) > 0 {
 		q.extending = true
 		go q.extend()
@@ -210,25 +219,59 @@ func (q *Queue) extend() {
 
 		// If it fails, there is time for a few more tries. A lease that has ended can't be extended, as another process may
 		// have the message or its key by now
+		begin := time.Now()
+		var extended []string
 		ctx, cancel := context.WithTimeout(context.Background(), q.lease/4)
-		_ = pgx.BeginFunc(ctx, q.db, func(tx pgx.Tx) error {
+		err := pgx.BeginFunc(ctx, q.db, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, q.name); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, `
+			rows, err := tx.Query(ctx, `
 				UPDATE messages SET visible_at = statement_timestamp() + $3
-				WHERE queue = $1 AND owner = $2 AND receipt = ANY($4::uuid[]) AND visible_at > statement_timestamp()`,
+				WHERE queue = $1 AND owner = $2 AND receipt = ANY($4::uuid[]) AND visible_at > statement_timestamp()
+				RETURNING receipt::text`,
 				q.name, q.owner, q.lease, receipts)
+			if err != nil {
+				return err
+			}
+			extended, err = pgx.CollectRows(rows, pgx.RowTo[string])
 			return err
 		})
 		cancel()
+		q.renew(receipts, extended, err, begin)
+	}
+}
+
+// renew notes which leases were extended at the time begin. If one of the others has ended, the message may be with another
+// process, so there is no use in working on it.
+func (q *Queue) renew(asked, extended []string, err error, begin time.Time) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if err == nil {
+		for _, r := range extended {
+			if l := q.held[r]; l != nil {
+				l.until = begin.Add(q.lease)
+			}
+		}
+	}
+	for _, r := range asked {
+		l := q.held[r]
+		if l == nil {
+			continue // it is settled already
+		}
+		if err == nil && !l.until.Equal(begin.Add(q.lease)) || time.Now().After(l.until) {
+			l.lose()
+		}
 	}
 }
 
 func (q *Queue) letGo(receipt string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	delete(q.held, receipt)
+	if l := q.held[receipt]; l != nil {
+		l.lose() // to clean up, it makes no difference anymore
+		delete(q.held, receipt)
+	}
 }
 
 var errNoLease = errors.New("the lease has ended, the message is delivered again")

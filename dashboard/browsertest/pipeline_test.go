@@ -11,7 +11,7 @@ import (
 func orders(second float64) object {
 	return object{
 		"steps": []object{
-			step("read", second, object{"out": 1500, "busy": 0.25, "blocked": 0.75}, object{"inFlight": 40, "oldest": 75.4}),
+			step("read", second, object{"out": 1500, "busy": 0.25, "blocked": 0.75}, object{"inFlight": 40, "oldest": 75.4, "lost": 6}),
 			step("price", second, object{"in": 1500, "out": 1498, "busy": 3.6, "waiting": 0.2, "idle": 0.2, "failed": 2, "retries": 7}, object{"replicas": 4, "late": 3}),
 			step("store", second, object{"in": 1498, "busy": 0.3, "idle": 0.7}, object{"ackFailed": 0}),
 			step("reject", second, object{"in": 2, "idle": 1}, nil),
@@ -48,6 +48,8 @@ func TestNumbers(t *testing.T) {
 		p.see(cell("price", column), want)
 	}
 	p.see(cell("read", "In progress"), "40")
+	p.see(cell("read", "Taken back"), "6")
+	p.see(cell("store", "Taken back"), "0")
 	p.see(cell("read", "Oldest"), "1 min 15 s")
 	p.see(cell("store", "Oldest"), "–")
 }

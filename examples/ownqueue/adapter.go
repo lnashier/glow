@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -19,17 +20,26 @@ var _ pipe.Queue = (*Adapter)(nil) // the compiler tells what is missing
 
 const (
 	maxBatch = 10              // the service accepts and returns up to 10 messages at once
+	maxSize  = 1 << 20         // the service refuses a message with a larger body
 	leaseFor = 2 * time.Second // the service delivers a message again if nobody extends the lease
 )
 
-// Publish returns nil only when the service has confirmed all the messages.
+// Publish returns nil only when the service has confirmed all the messages. Otherwise, the error tells which ones are not stored.
 func (a *Adapter) Publish(ctx context.Context, messages ...pipe.Message) error {
+	var errs []error // one for each message
 	for batch := range slices.Chunk(messages, maxBatch) {
-		if err := a.service.Send(ctx, batch); err != nil {
-			return fmt.Errorf("send: %w", err)
+		results, err := a.service.Send(ctx, batch)
+		if err != nil {
+			results = slices.Repeat([]error{fmt.Errorf("send: %w", err)}, len(batch)) // the whole call has failed
+		}
+		for _, err := range results {
+			if errors.Is(err, errTooLarge) {
+				err = pipe.Permanent(err) // trying again can't help
+			}
+			errs = append(errs, err)
 		}
 	}
-	return nil
+	return pipe.NewPublishError(errs) // nil if all the errors are nil
 }
 
 // Receive asks the service for messages until ctx is done.
@@ -56,6 +66,7 @@ func (a *Adapter) Receive(ctx context.Context, emit func(pipe.Delivery[pipe.Mess
 				Attempt: h.lease.Deliveries,
 				Ack:     h.ack,
 				Release: h.release,
+				Context: h.taken,
 			}) {
 				// This message and the ones after it still belong to the service
 				for _, h := range held[i:] {
@@ -72,14 +83,18 @@ func (a *Adapter) Receive(ctx context.Context, emit func(pipe.Delivery[pipe.Mess
 type held struct {
 	service *Service
 	lease   Lease
+	taken   context.Context // done when the message doesn't belong to us anymore
 	stop    context.CancelFunc
 	stopped sync.WaitGroup
 }
 
 func (a *Adapter) hold(l Lease) *held {
 	ctx, cancel := context.WithCancel(context.Background()) // not the context of Receive
-	h := &held{service: a.service, lease: l, stop: cancel}
+	taken, lost := context.WithCancel(context.Background())
+	h := &held{service: a.service, lease: l, taken: taken, stop: cancel}
 	h.stopped.Go(func() {
+		defer lost()                      // when we let go of the message, it makes no difference anymore
+		until := time.Now().Add(leaseFor) // the end of the lease
 		ticker := time.NewTicker(leaseFor / 4)
 		defer ticker.Stop()
 		for {
@@ -87,8 +102,15 @@ func (a *Adapter) hold(l Lease) *held {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				// If it fails, there is time for a few more tries
-				_ = h.service.Extend(ctx, l.Receipt, leaseFor)
+				begin := time.Now()
+				err := h.service.Extend(ctx, l.Receipt, leaseFor)
+				switch {
+				case err == nil:
+					until = begin.Add(leaseFor)
+				case errors.Is(err, errReceipt) || time.Now().After(until):
+					return // somebody else has the message, or can get it
+				}
+				// Otherwise, there is time for a few more tries
 			}
 		}
 	})

@@ -21,6 +21,7 @@ Call it at any time. Metrics are always on, so there is nothing to set up.
 | `Retries`       | Calls repeated after an error.                                        |
 | `Failed`        | Items that still failed after all the retries.                        |
 | `AckFailed`     | Calls of `Ack` or `Release` that failed, only for `Consume`.          |
+| `Lost`          | Items that the source took back before they were done, only for `Consume`. |
 | `LimiterFailed` | Errors of the limiter, only for `RateLimiter`.                        |
 | `Late`          | Items dropped because they were emitted after your function returned. |
 | `Busy`          | Time spent in your function.                                          |

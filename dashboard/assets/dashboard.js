@@ -218,7 +218,7 @@ function tip() {
   } else if (s.replicas > 1) line("Replicas", count(s.replicas));
   if (!elsewhere.has(s.key)) line("In", `${count(s.in)} (${rate(d.inRate)}/s)`);
   if (!elsewhere.has(s.key)) line("Out", `${count(s.out)} (${rate(d.outRate)}/s)`);
-  for (const [name, n] of [["Retries", s.retries], ["Failed", s.failed], ["Late", s.late], ["Ack failed", s.ackFailed], ["Limiter failed", s.limiterFailed]]) {
+  for (const [name, n] of [["Retries", s.retries], ["Failed", s.failed], ["Late", s.late], ["Ack failed", s.ackFailed], ["Taken back", s.lost], ["Limiter failed", s.limiterFailed]]) {
     if (n > 0) line(name, count(n));
   }
   if (s.inFlight > 0) {
@@ -390,6 +390,7 @@ const columns = {
     ["Failed", d => all(d.step.failed), d => bad(d.step.failed)],
     ["Late", d => all(d.step.late), d => bad(d.step.late)],
     ["Ack failed", d => all(d.step.ackFailed), d => bad(d.step.ackFailed)],
+    ["Taken back", d => all(d.step.lost), d => bad(d.step.lost)],
     ["Limiter failed", d => all(d.step.limiterFailed), d => bad(d.step.limiterFailed)],
     ["In progress", d => all(d.step.inFlight), d => some(d.step.inFlight)],
     ["Oldest", d => d.step.inFlight ? time(d.step.oldest) : "–", d => some(d.step.inFlight)],

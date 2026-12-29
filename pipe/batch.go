@@ -76,9 +76,10 @@ func addBatches[T any, K comparable](p *Pipeline, s *step, size int, wait time.D
 				return errLostContext
 			}
 			b := &batcher[K, T]{
-				size: size,
-				wait: wait,
-				open: make(map[K]*list.Element),
+				size:    size,
+				wait:    wait,
+				open:    make(map[K]*list.Element),
+				tracked: s.tracked,
 				emit: func(b KeyBatch[K, T], tickets []*ticket) {
 					m.emit(1, func() {
 						if len(tickets) == 0 {
@@ -105,7 +106,8 @@ func addBatches[T any, K comparable](p *Pipeline, s *step, size int, wait time.D
 type batcher[K comparable, T any] struct {
 	size    int
 	wait    time.Duration
-	maxOpen int // no limit if zero
+	maxOpen int  // no limit if zero
+	tracked bool // set if items can have tickets
 	emit    func(KeyBatch[K, T], []*ticket)
 	meter   *meter
 
@@ -116,7 +118,7 @@ type batcher[K comparable, T any] struct {
 type openBatch[K comparable, T any] struct {
 	KeyBatch[K, T]
 	begin   time.Time // when the first item arrived
-	tickets []*ticket // of the items that come from Consume
+	tickets []*ticket // one for each item if tracked, nil if the item doesn't come from Consume
 }
 
 func (b *batcher[K, T]) run(ctx context.Context, in <-chan any, key func(T) K) {
@@ -161,6 +163,10 @@ func (b *batcher[K, T]) run(ctx context.Context, in <-chan any, key func(T) K) {
 			b.meter.received()
 			// The type is right, unless it is nil of an interface type, and that is the zero value
 			data, origin := open(d)
+			if origin != nil && origin.gone() {
+				origin.lose()
+				continue
+			}
 			t, _ := data.(T)
 			b.add(key(t), t, origin)
 		}
@@ -181,17 +187,41 @@ func (b *batcher[K, T]) add(key K, data T, origin *origin) {
 	}
 	batch := e.Value.(*openBatch[K, T])
 	batch.Items = append(batch.Items, data)
-	if origin != nil {
-		batch.tickets = append(batch.tickets, origin.ticket)
+	if b.tracked {
+		var t *ticket
+		if origin != nil {
+			t = origin.ticket
+		}
+		batch.tickets = append(batch.tickets, t)
 	}
 	if len(batch.Items) == b.size {
 		b.send(e)
 	}
 }
 
-// send removes the batch and emits it. The next step owns it from then on.
+// send removes the batch and emits it. The next step owns it from then on. Items that were taken back by their source meanwhile
+// are left out.
 func (b *batcher[K, T]) send(e *list.Element) {
 	batch := b.order.Remove(e).(*openBatch[K, T])
 	delete(b.open, batch.Key)
-	b.emit(batch.KeyBatch, batch.tickets)
+	if !b.tracked {
+		b.emit(batch.KeyBatch, nil)
+		return
+	}
+	items, tickets := batch.Items[:0], batch.tickets[:0]
+	for i, t := range batch.tickets {
+		if t != nil && t.gone() {
+			t.lose()
+			continue
+		}
+		items = append(items, batch.Items[i])
+		if t != nil {
+			tickets = append(tickets, t)
+		}
+	}
+	clear(batch.Items[len(items):])
+	batch.Items = items
+	if len(items) > 0 {
+		b.emit(batch.KeyBatch, tickets)
+	}
 }

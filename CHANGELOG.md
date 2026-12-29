@@ -4,6 +4,16 @@
 
 ### Added
 
+For queues that you bring, see [the guide](docs/queues.md#bring-your-own-queue). Both are optional, and queues that don't use them work as
+before:
+
+- `PublishError` tells which messages of a call to `Publish` were not stored. `Through` acknowledges the others, and publishes only these
+  again. Before, one failed message made copies of the whole group, up to 1000 messages.
+- `Delivery.Context` tells that the source has taken an item back, for example because its lease has ended. Glow stops working on it.
+  `StepStats.Lost` counts these items, and the dashboard shows them.
+
+The dashboard, and more about networks:
+
 - Package `dashboard` shows a pipeline on a web page while it runs: how the steps are connected, how fast they are, what fails, and
   which step is the slowest. See [the guide](docs/dashboard.md).
 - The page fades the steps that run in another process, see `RunParts`, and can hide them.

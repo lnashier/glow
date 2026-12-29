@@ -121,7 +121,8 @@ if it isn't. See how to [add that to your queue](queues.md#keep-keys-together). 
 - **There is no order.** An item that is delivered again comes after later ones of the same key. If you need an order, put a number
   into the data.
 - **It is not a lock.** A process that was cut off from the queue for longer than its timeout can still be working when the key has
-  moved. Go on to make changes safe to repeat.
+  moved. If the queue notices, it can [tell the pipeline to stop](queues.md#3-keep-messages-while-they-are-in-progress), but
+  there is no guarantee. Go on to make changes safe to repeat.
 - **It is for one process, not one function.** With `Replicas`, several calls can work on the same key. `BatchBy` without `Replicas`
   brings its items together again.
 - **A key with a lot of items stays with one process**, and the others can't help with it.

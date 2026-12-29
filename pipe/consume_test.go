@@ -24,6 +24,7 @@ type mail struct {
 	attempt  int
 	endless  bool                        // wait for the end of the run after the last item
 	settling func(context.Context) error // called by Ack and Release
+	context  func(n int) context.Context // of each delivery, optional
 
 	mu    sync.Mutex
 	log   []string
@@ -42,7 +43,12 @@ func (m *mail) Receive(ctx context.Context, emit func(pipe.Delivery[int]) bool) 
 		return nil
 	}
 	for i := 1; i <= m.n; i++ {
+		var taken context.Context
+		if m.context != nil {
+			taken = m.context(i)
+		}
 		if !emit(pipe.Delivery[int]{
+			Context: taken,
 			Item:    i,
 			ID:      fmt.Sprintf("m%d", i),
 			Attempt: m.attempt,

@@ -24,6 +24,7 @@ message comes again. Make functions safe to repeat, see [below](#handle-repeated
 | `Filter` drops it, or `Map` emits nothing                   | `Ack`. Dropping is a result too.               |
 | It gets to `Redeliver`, or something made from it does      | `Release`                                      |
 | Only a `Take` that has enough was left to receive it        | `Release`, uncounted                           |
+| The source takes it back, see [below](#write-a-source)      | `Release`, uncounted. It may fail.             |
 | The run ends first                                          | `Release`, uncounted unless it ended the run   |
 | The process crashes                                         | Nothing. The source finds out on its own.      |
 
@@ -154,6 +155,10 @@ func (q *Queue) Receive(ctx context.Context, emit func(pipe.Delivery[Message]) b
 - **`Release` is needed for `Redeliver`.** The run ends with `ErrBadOption` if a source doesn't set it.
 - **If a call fails, the run goes on.** `AckFailed` in `Stats` counts these calls. The source should deliver the item again.
 
+- **If the source can take an item back**, for example because its timeout has passed and another process has the item, set `Context` of the
+  delivery. When it is done, Glow stops working on the item, and then calls `Release`. See the
+  [queue guide](queues.md#3-keep-messages-while-they-are-in-progress).
+
 ## Rules for steps
 
 - **A `Batch` needs a time limit.** Otherwise it could wait for items that can't arrive, because too many are in progress.
@@ -161,6 +166,8 @@ func (q *Queue) Receive(ctx context.Context, emit func(pipe.Delivery[Message]) b
 - **Wait for the goroutines you start.** If a function emits after it has returned without an error, the item is lost, so the
   run ends with `ErrLateEmit`.
 - **Don't return `glow.ErrNodeGoingAway`.** The items sent to the step would be lost, so the run ends with an error.
+- **Look at the context in slow functions**, and pass it on to calls that take long. It is done when the run ends, or when the source has
+  taken the item back. In the second case, what the function returns doesn't matter anymore, and the run goes on.
 - **Don't hold back items in your own code** for longer than needed. If `MaxInFlight` items are waiting there, no more arrive.
 
 `MaxInFlight(n)` limits how many items are in progress, 1000 by default. Set it lower if items are large, or if the queue

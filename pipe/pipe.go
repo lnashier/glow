@@ -131,6 +131,7 @@ type step struct {
 	inFlight    int
 	intake      atomic.Pointer[intake] // of the current run
 	ackFailed   atomic.Int64
+	lost        atomic.Int64
 
 	ackTimeoutSet bool
 	ackTimeout    time.Duration

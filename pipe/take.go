@@ -16,6 +16,8 @@ import (
 // waiting for items. The failed items of a [TryMap] don't keep it going, only its results do.
 //
 // A call in progress is not cut short, except in Read. The run ends after it returns.
+//
+// An item of [Consume] counts even if its source takes it back later, see [Delivery]. Fewer than n items get to the end then.
 func (s Stream[T]) Take(n int, opt ...StepOpt) Stream[T] {
 	var taken atomic.Int64
 	st := &step{}

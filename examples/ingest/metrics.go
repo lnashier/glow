@@ -32,6 +32,7 @@ func serve(addr string, p *pipe.Pipeline) (*http.Server, error) {
 			{"waiting_seconds_total", "counter", func(s pipe.StepStats) any { return s.Waiting.Seconds() }},
 			{"blocked_seconds_total", "counter", func(s pipe.StepStats) any { return s.Blocked.Seconds() }},
 			{"ack_failed_total", "counter", func(s pipe.StepStats) any { return s.AckFailed }},
+			{"lost_total", "counter", func(s pipe.StepStats) any { return s.Lost }},
 			// An age that keeps growing means that an event is stuck
 			{"in_flight", "gauge", func(s pipe.StepStats) any { return s.InFlight }},
 			{"oldest_seconds", "gauge", func(s pipe.StepStats) any { return s.Oldest.Seconds() }},

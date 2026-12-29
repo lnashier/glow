@@ -34,27 +34,33 @@ type Lease struct {
 }
 
 var (
-	errTooMany = errors.New("too many messages at once")
-	errReceipt = errors.New("receipt is not valid anymore")
+	errTooMany  = errors.New("too many messages at once")
+	errTooLarge = errors.New("message is too large")
+	errReceipt  = errors.New("receipt is not valid anymore")
 )
 
-// Send stores messages.
-func (s *Service) Send(ctx context.Context, messages []pipe.Message) error {
+// Send stores messages. It returns an error for each of them, which is nil if the message is stored, or one for the whole call.
+func (s *Service) Send(ctx context.Context, messages []pipe.Message) ([]error, error) {
 	if len(messages) > maxBatch {
-		return errTooMany
+		return nil, errTooMany
 	}
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
+	results := make([]error, len(messages))
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, m := range messages {
+	for i, m := range messages {
+		if len(m.Body) > maxSize {
+			results[i] = errTooLarge
+			continue
+		}
 		if m.ID == "" {
 			m.ID = rand.Text()
 		}
 		s.messages = append(s.messages, &stored{message: clone(m)})
 	}
-	return nil
+	return results, nil
 }
 
 // Lease returns up to n messages, and hides them for the time d. If there are none, it waits for a while.

@@ -24,6 +24,9 @@ type StepStats struct {
 	// AckFailed counts calls of Ack and Release that have returned an error, see [Consume]. The source delivers these items
 	// again.
 	AckFailed int
+	// Lost counts items that the source has taken back before they were done, see [Delivery]. If that happens often, the
+	// timeout of the queue is too short, or the items take too long.
+	Lost int
 	// LimiterFailed counts errors of the [Limiter], see [RateLimiter]. The step waits and asks again.
 	LimiterFailed int
 	Late          int // items dropped because they were emitted after the function had returned, see [Emit]
@@ -55,6 +58,7 @@ func (p *Pipeline) Stats() []StepStats {
 			m.addTo(&stats)
 		}
 		stats.AckFailed = int(s.ackFailed.Load())
+		stats.Lost = int(s.lost.Load())
 		if in := s.intake.Load(); in != nil {
 			stats.InFlight, stats.Oldest = in.progress()
 		}

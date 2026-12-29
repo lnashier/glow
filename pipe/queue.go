@@ -1,12 +1,14 @@
 package pipe
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,7 +31,8 @@ var (
 // [github.com/lnashier/glow/pipe/queuetest] to test it. The interface may still change before v1.0.
 type Queue interface {
 	// Publish returns nil when all the messages are safe. If it returns an error, some of them may be stored anyway. Publish
-	// them again with the same IDs then.
+	// them again with the same IDs then. A queue that knows which ones are not stored should return a [PublishError], so that
+	// only these are published again.
 	//
 	// If there is no room now, but may be later, return [ErrQueueFull]. If a message can never be stored, for example because
 	// it is too large, mark the error with [Permanent]. Then the attempt counts for that message, see [MaxDeliveries].
@@ -38,6 +41,40 @@ type Queue interface {
 	Publish(ctx context.Context, messages ...Message) error
 
 	Source[Message]
+}
+
+// PublishError is returned by [Queue.Publish] when some of the messages are not stored. It is for queues that answer for each
+// message, as most hosted ones do. Make one with [NewPublishError].
+//
+// [Through] acknowledges the items whose messages are safe, and goes on with the others only. It looks at the error of each
+// message: [ErrQueueFull] waits for room, [Permanent] ends the run and counts the attempt for that item only, and
+// [Retry] repeats the others.
+type PublishError struct {
+	// Errs has one error for each message, in the order they were given to Publish. It is nil if the message is safe.
+	Errs []error
+}
+
+// NewPublishError returns a [PublishError], or nil if all the errors are nil. There must be one for each message, otherwise nobody
+// can tell which ones are safe, and all of them are published again.
+func NewPublishError(errs []error) error {
+	if !slices.ContainsFunc(errs, func(err error) bool { return err != nil }) {
+		return nil
+	}
+	return &PublishError{errs}
+}
+
+// Error returns how many messages are not stored, and the first reason.
+func (e *PublishError) Error() string {
+	failed := e.Unwrap()
+	if len(failed) == 0 {
+		return "no message has failed"
+	}
+	return fmt.Sprintf("%d of %d messages are not stored: %v", len(failed), len(e.Errs), failed[0])
+}
+
+// Unwrap returns the errors that are not nil.
+func (e *PublishError) Unwrap() []error {
+	return slices.DeleteFunc(slices.Clone(e.Errs), func(err error) bool { return err == nil })
 }
 
 // Message is what a [Queue] stores.
@@ -231,6 +268,10 @@ func (p *publisher[T]) run(ctx context.Context, in <-chan any) error {
 				continue
 			}
 			p.meter.count()
+			if _, from := open(d); from != nil && from.gone() {
+				from.lose()
+				continue
+			}
 			l, err := p.pack(ctx, d)
 			if err != nil {
 				if l.origin != nil && ctx.Err() == nil {
@@ -283,24 +324,25 @@ func (p *publisher[T]) pack(ctx context.Context, data any) (letter, error) {
 func (p *publisher[T]) publish(ctx context.Context, group []letter) error {
 	wait := Exponential(fullWaitFirst, fullWaitMost)
 	size := len(group)
-	for full := 0; len(group) > 0; {
-		part := group[:min(size, len(group))]
-		messages := make([]Message, len(part))
-		for i, l := range part {
-			messages[i] = l.message
-		}
-		attempts, done, err := p.step.attempt(tracking(ctx, part), p.meter, func() error {
-			err := p.queue.Publish(ctx, messages...)
-			if errors.Is(err, ErrQueueFull) {
-				return Permanent(err) // waiting for room is not a retry
-			}
-			return err
+	full := 0 // number of times in a row that there was no room
+	for len(group) > 0 {
+		n := min(size, len(group))
+		s := &posting{part: group[:n]}
+		rest := group[n:]
+		callCtx := tracking(ctx, s.part)
+		attempts, done, err := p.step.attempt(callCtx, p.meter, func() error {
+			return p.send(ctx, callCtx, s)
 		})
+		part := s.part
+		group = slices.Concat(part, rest)
+		if s.progress {
+			full = 0
+		}
 		switch {
 		case !done:
 			return nil
 		case errors.Is(err, ErrQueueFull):
-			if len(part) > 1 {
+			if len(part) > 1 && !s.told {
 				// There may be room for some of them
 				size = len(part) / 2
 				continue
@@ -316,12 +358,15 @@ func (p *publisher[T]) publish(ctx context.Context, group []letter) error {
 			part[0].origin.done()
 			group = group[1:]
 			continue
-		case isPermanent(err) && len(part) > 1:
+		case isPermanent(err) && len(part) > 1 && !s.told:
 			// Find the message that is to blame, and publish the others
 			size = len(part) / 2
 			continue
 		case err != nil:
 			if ctx.Err() == nil && isPermanent(err) {
+				if s.told {
+					part = s.refused
+				}
 				for _, l := range part {
 					if l.origin != nil {
 						l.origin.fail()
@@ -335,15 +380,101 @@ func (p *publisher[T]) publish(ctx context.Context, group []letter) error {
 		}
 		full = 0
 		size *= 2
-		for _, l := range part {
-			if l.origin != nil {
-				l.origin.flags.Or(finished)
-				l.origin.done()
-			}
-		}
-		group = group[len(part):]
 	}
 	return nil
+}
+
+// posting is what is left of a group while it is published.
+type posting struct {
+	part     []letter // not stored yet
+	told     bool     // set if the last call has told which messages are not stored
+	refused  []letter // the ones that can never be stored, if told
+	progress bool     // set if some of them are stored
+}
+
+// send calls Publish once. The letters that are stored are done, the others stay in the part.
+func (p *publisher[T]) send(ctx, callCtx context.Context, s *posting) error {
+	s.told, s.refused = false, nil
+	if s.part = stillOurs(s.part); len(s.part) == 0 {
+		return nil
+	}
+	messages := make([]Message, len(s.part))
+	for i, l := range s.part {
+		messages[i] = l.message
+	}
+	err := p.queue.Publish(ctx, messages...)
+	if err == nil {
+		stored(s.part)
+		s.part, s.progress = nil, true
+		return nil
+	}
+
+	if e, ok := errors.AsType[*PublishError](err); ok && len(e.Errs) == len(s.part) {
+		s.told = true
+		var left []letter
+		var refused, failed error // the first of each kind
+		for i, l := range s.part {
+			err := e.Errs[i]
+			if err == nil {
+				stored(s.part[i : i+1])
+				s.progress = true
+				continue
+			}
+			left = append(left, l)
+			switch {
+			case errors.Is(err, ErrQueueFull):
+			case isPermanent(err):
+				s.refused = append(s.refused, l)
+				refused = cmp.Or(refused, err)
+			default:
+				failed = cmp.Or(failed, err)
+			}
+		}
+		s.part = left
+		switch {
+		case len(left) == 0:
+			return nil
+		case refused != nil:
+			err = refused
+		case failed != nil:
+			err = failed
+		default:
+			err = ErrQueueFull
+		}
+		if c := trackedOf(callCtx); c != nil {
+			c.in = left[0].origin // the one before may be done
+		}
+	}
+	if errors.Is(err, ErrQueueFull) {
+		return Permanent(err) // waiting for room is not a retry
+	}
+	return err
+}
+
+// stored tells that the messages are safe.
+func stored(all []letter) {
+	for _, l := range all {
+		if l.origin != nil {
+			l.origin.flags.Or(finished)
+			l.origin.done()
+		}
+	}
+}
+
+// stillOurs leaves out the letters whose items were taken back by their source.
+func stillOurs(all []letter) []letter {
+	if !slices.ContainsFunc(all, func(l letter) bool { return l.origin != nil && l.origin.gone() }) {
+		return all
+	}
+	var left []letter
+	for _, l := range all {
+		if l.origin != nil && l.origin.gone() {
+			l.origin.lose()
+			continue
+		}
+		left = append(left, l)
+	}
+	return left
 }
 
 // tracking returns a context that tells the items of the letters, if all of them come from Consume. If the call is given up, they
