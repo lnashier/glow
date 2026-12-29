@@ -40,6 +40,8 @@ section { margin-bottom: 28px; }
 .value { font-size: 26px; font-weight: 650; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .bar-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 24px; margin-bottom: 10px; }
+#only { display: flex; align-items: center; gap: 6px; font-size: 13px; margin-right: auto; cursor: pointer; }
+#only input { accent-color: var(--busy); margin: 0; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; padding: 0; color: var(--soft); font-size: 13px; }
 .legend li { display: flex; align-items: center; gap: 6px; }
 .legend i { width: 14px; height: 8px; border-radius: 4px; }
@@ -64,6 +66,9 @@ i.idle, .part.idle, .reads .part.busy { background: var(--idle); }
 .step:hover, .step:focus-visible { border-color: var(--text); }
 .step:focus-visible { outline: 2px solid var(--busy); outline-offset: 2px; }
 .step.slowest { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+.step.elsewhere { opacity: .5; border-style: dashed; }
+.step.elsewhere .split { visibility: hidden; }
+#lines path.elsewhere, tr.elsewhere td { opacity: .5; }
 .step.dim { opacity: .35; }
 .step .key { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
 .step .key span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -90,6 +95,7 @@ td.bad { color: var(--bad); font-weight: 600; }
 
 #tip { position: fixed; z-index: 1; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / .18); padding: 10px 12px; font-size: 13px; pointer-events: none; min-width: 210px; }
 #tip b { display: block; margin-bottom: 4px; overflow-wrap: anywhere; }
+#tip p { max-width: 230px; }
 #tip div { display: flex; justify-content: space-between; gap: 20px; }
 #tip div span:first-child { color: var(--soft); display: flex; align-items: center; gap: 6px; }
 #tip div span:last-child { font-variant-numeric: tabular-nums; }

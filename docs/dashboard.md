@@ -69,6 +69,8 @@ For a pipeline, use `dashboard.Handler`. A monitor would show its nodes instead 
   of them the same links, such as `dashboard.Link("worker 2", "http://10.0.0.2:8080/pipeline/")` after the pipeline. To add them up, and to look back in
   time, send the values to a metrics system, see [metrics](metrics.md#export-the-values).
 - **It costs next to nothing.** The page asks for new numbers once per second, and only while somebody looks at it.
+- **Steps of another process are faded.** With `RunParts`, a process builds the whole pipeline and runs only some of it. The page shows all
+  the steps, and says "not in this process" at the others. Switch on "Only this process" to hide them.
 - **Give your steps a `Key`**, so that they have names you know.
 
 To draw a page of your own for a pipeline, use `Stats` and `Edges` of the pipeline. `Edges` tells how the steps are connected.

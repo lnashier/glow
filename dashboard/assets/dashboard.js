@@ -8,7 +8,9 @@ const states = [["busy", "Busy"], ["waiting", "Waiting"], ["blocked", "Blocked"]
 const $ = id => document.getElementById(id);
 
 let samples = [];     // of the last seconds, the oldest one first
-let shape = "";       // steps and edges that are drawn
+let shape = "";       // steps and edges of the pipeline
+let drawn = "";       // what of them is drawn, and how
+let elsewhere = new Set(); // steps that don't run in this process, see Pipeline.RunParts
 let boxes = new Map();
 let paths = [];
 let labelled = [];    // links with their speed
@@ -122,6 +124,7 @@ function draw(data) {
   };
   for (const { edge, up, points } of l.lines) {
     const kind = edge.failed ? "failed" : edge.queue ? "queue" : edge.paused ? "paused" : "";
+    const away = elsewhere.has(edge.from) && elsewhere.has(edge.to) ? " elsewhere" : "";
     const last = points.length - 1;
     let d = "";
     points.forEach(([x, y], i) => {
@@ -134,7 +137,7 @@ function draw(data) {
       }
     });
     const [x, y] = points[up ? 0 : last];
-    add(edge, d, up ? `M${x - 4},${y + 8} h8 l-4,-7 z` : `M${x - 4},${y - 8} h8 l-4,7 z`, kind);
+    add(edge, d, up ? `M${x - 4},${y + 8} h8 l-4,-7 z` : `M${x - 4},${y - 8} h8 l-4,7 z`, kind + away);
     const [[x0, y0], [x1, y1]] = up ? points.slice(-2) : points;
     const text = edge.failed || edge.queue || edge.paused ? kind : "";
     if (text || network && data.edges.length <= mostLabels) write(edge, (x0 + x1) / 2, (y0 + y1) / 2 - 2, text);
@@ -147,7 +150,7 @@ function draw(data) {
 
   for (const s of data.steps) {
     const n = l.nodes.get(s.key);
-    const box = make("button", fed.has(s.key) ? "step" : "step reads");
+    const box = make("button", "step" + (fed.has(s.key) ? "" : " reads") + (elsewhere.has(s.key) ? " elsewhere" : ""));
     box.type = "button";
     Object.assign(box.style, { left: n.x - width / 2 + "px", top: n.y + "px", width: width + "px", height: height + "px" });
     const key = make("span", "key"), line = make("span", "rate"), split = make("span", "split");
@@ -194,6 +197,7 @@ function tip() {
   if (!d || !b) return;
   const s = d.step, t = $("tip");
   t.replaceChildren(make("b", "", s.key));
+  if (elsewhere.has(s.key)) t.append(make("p", "note", "Another process runs this step. This one only knows that it exists."));
   const line = (name, value, state) => {
     const row = make("div"), left = make("span");
     if (state) left.append(make("i", state));
@@ -201,7 +205,8 @@ function tip() {
     row.append(left, make("span", "", value));
     t.append(row);
   };
-  if (s.stream) line("Reads the items itself", "times are not known");
+  if (elsewhere.has(s.key)) { /* there are no numbers */ }
+  else if (s.stream) line("Reads the items itself", "times are not known");
   else for (const [state, name] of used()) {
     if (state === "busy" && !fed.has(hovered)) line("Reading or waiting for input", percent(d.share.busy), "idle");
     else line(name, percent(d.share[state]), state);
@@ -211,8 +216,8 @@ function tip() {
     if (s.distributor) line("Shares its items", "each goes to one link");
     if (s.state) line("State", words[s.state]);
   } else if (s.replicas > 1) line("Replicas", count(s.replicas));
-  line("In", `${count(s.in)} (${rate(d.inRate)}/s)`);
-  line("Out", `${count(s.out)} (${rate(d.outRate)}/s)`);
+  if (!elsewhere.has(s.key)) line("In", `${count(s.in)} (${rate(d.inRate)}/s)`);
+  if (!elsewhere.has(s.key)) line("Out", `${count(s.out)} (${rate(d.outRate)}/s)`);
   for (const [name, n] of [["Retries", s.retries], ["Failed", s.failed], ["Late", s.late], ["Ack failed", s.ackFailed], ["Limiter failed", s.limiterFailed]]) {
     if (n > 0) line(name, count(n));
   }
@@ -236,7 +241,8 @@ const words = { left: "has left", failed: "has failed", done: "is done", unused:
 // used returns what a step can do. Nodes of a network don't wait for limits or retries.
 const used = () => network ? states.filter(([state]) => state !== "waiting") : states;
 
-function update(data) {
+// update shows new numbers. With again, they are the same as before, and only the drawing changes.
+function update(data, again = false) {
   network = data.kind === "network";
   document.documentElement.classList.toggle("network", network);
   $("problem").hidden = !data.problem;
@@ -246,17 +252,29 @@ function update(data) {
   if (next !== shape) {
     samples = [];
     shape = next;
-    draw(data);
   }
   // The process was started again if a number goes down
   const last = samples.at(-1);
   if (last && (data.now < last.now || data.steps.some((s, i) => s.in < last.steps[i].in || s.out < last.steps[i].out))) samples = [];
-  samples.push(data);
+  if (!again) samples.push(data);
   while (samples.length > 2 && data.now - samples[1].now >= span) samples.shift();
   now = compare(samples[0], data);
 
   const recent = samples.length > 1 ? compare(samples.at(-2), data) : now;
   const running = [...recent.values()].some(d => d.active > 0);
+  // Every step of a part that runs is at least idle, so one without any time belongs to another process
+  const spent = s => states.reduce((sum, [state]) => sum + s[state], 0);
+  const ran = samples.length > 1 && running ? s => now.get(s.key).active > 0 : s => spent(s) > 0;
+  elsewhere = new Set(network || !data.steps.some(ran) ? [] : data.steps.filter(s => !ran(s)).map(s => s.key));
+  $("only").hidden = elsewhere.size === 0;
+  const only = elsewhere.size > 0 && $("only-here").checked;
+  const steps = data.steps.filter(s => !only || !elsewhere.has(s.key)), keys = new Set(steps.map(s => s.key));
+  const view = { steps, edges: data.edges.filter(e => keys.has(e.from) && keys.has(e.to)) };
+  const look = JSON.stringify([shape, only, [...elsewhere]]);
+  if (look !== drawn) {
+    drawn = look;
+    draw(view);
+  }
   const text = data.steps.length === 0 ? "Nothing to show" : running ? "Running for " + time(data.uptime)
     : samples.length < 2 ? "Connecting…" : data.uptime > 0 ? "Stopped after " + time(data.uptime) : "Not started";
   state(running ? "running" : "", text);
@@ -267,6 +285,11 @@ function update(data) {
   for (const s of data.steps) {
     const d = now.get(s.key), b = boxes.get(s.key);
     if (!b) continue;
+    if (elsewhere.has(s.key)) {
+      b.speed.textContent = "not in this process";
+      b.box.setAttribute("aria-label", s.key + ", not in this process");
+      continue;
+    }
     const speed = rate(Math.max(d.inRate, d.outRate));
     b.speed.textContent = speed + "/s";
     b.note.textContent = s.failed > 0 ? "⚠ " + count(s.failed) + " failed" : s.state === "failed" ? "⚠ failed" : running && s.state ? words[s.state].replace(/^\w+ /, "") : "";
@@ -283,7 +306,7 @@ function update(data) {
     const speeds = flow(samples[0], data);
     for (const { label, edge } of labelled) if (!edge.paused) label.textContent = rate(speeds.get(linkName(edge))) + "/s";
   }
-  table(data);
+  table(view);
   if (hovered) tip();
 }
 
@@ -383,7 +406,7 @@ function table(data) {
   const used = columns[network ? "network" : "pipeline"];
   $("head").replaceChildren(make("th", "", network ? "Node" : "Step"), ...used.map(([title]) => make("th", "n", title)));
   $("rows").replaceChildren(...data.steps.map(s => {
-    const d = now.get(s.key), tr = make("tr");
+    const d = now.get(s.key), tr = make("tr", elsewhere.has(s.key) ? "elsewhere" : "");
     tr.append(make("td", "", s.key), ...used.map(([, text, name]) => make("td", "n " + (name ? name(d) : ""), text(d))));
     return tr;
   }));
@@ -408,6 +431,13 @@ async function poll() {
   }
   setTimeout(poll, every);
 }
+
+const saved = "glow-only-here";
+try { $("only-here").checked = localStorage.getItem(saved) === "yes"; } catch { /* the browser doesn't allow it */ }
+$("only-here").addEventListener("change", () => {
+  try { localStorage.setItem(saved, $("only-here").checked ? "yes" : "no"); } catch { /* see above */ }
+  if (samples.length) update(samples.at(-1), true);
+});
 
 addEventListener("scroll", () => { if (hovered) tip(); }, { passive: true, capture: true });
 poll();
