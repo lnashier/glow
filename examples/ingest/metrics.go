@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/lnashier/glow/dashboard"
 	"github.com/lnashier/glow/pipe"
-	"github.com/lnashier/glow/pipe/dashboard"
 )
 
 // serve starts a server with a page that shows the pipeline, and metrics in the text format of Prometheus.

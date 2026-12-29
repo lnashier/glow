@@ -95,6 +95,28 @@ func (l *Link) Tally() int {
 	return int(l.tally.Load())
 }
 
+// Paused reports whether the link is paused, see [Network.PauseLink].
+func (l *Link) Paused() bool {
+	return l.paused.Load()
+}
+
+// linkKey is the key of the link in the context of a node function.
+type linkKey struct{}
+
+// withLink returns the context for the items of a link. It is made once in each session, not for each item.
+func withLink(ctx context.Context, l *Link) context.Context {
+	return context.WithValue(ctx, linkKey{}, l)
+}
+
+// LinkOf returns the link that an item came from. Call it with the context of the node function, or of a [Middleware].
+//
+// There is none for a seed node, as it gets no items, and for a node with a [StreamFunc], as it gets the items of all links from
+// one channel.
+func LinkOf(ctx context.Context) (*Link, bool) {
+	l, ok := ctx.Value(linkKey{}).(*Link)
+	return l, ok
+}
+
 // active reports whether data can flow over the link.
 func (l *Link) active() bool {
 	return !l.paused.Load() && !l.removed.Load()

@@ -3,51 +3,50 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pipeline</title>
+<title>Dashboard</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="dashboard.css">
 </head>
 <body>
 <header>
-  <h1 id="name">Pipeline</h1>
+  <h1 id="name">Dashboard</h1>
   <p id="state" role="status"><span class="dot"></span><span id="state-text">Connecting…</span></p>
 </header>
+<p id="problem" role="alert" hidden></p>
 
 <section class="tiles" aria-label="Summary">
-  <div class="tile wide"><h2>Slowest step</h2><p id="slowest" class="value">–</p><p id="slowest-why" class="note">&nbsp;</p></div>
+  <div class="tile wide"><h2>Slowest <span class="p">step</span><span class="w">node</span></h2><p id="slowest" class="value">–</p><p id="slowest-why" class="note">&nbsp;</p></div>
   <div class="tile"><h2>Read per second</h2><p id="read" class="value">–</p><p id="read-total" class="note">&nbsp;</p></div>
-  <div class="tile" id="failed-tile"><h2>Failed</h2><p id="failed" class="value">–</p><p id="failed-note" class="note">&nbsp;</p></div>
-  <div class="tile" id="flight-tile" hidden><h2>In progress</h2><p id="flight" class="value">–</p><p id="flight-note" class="note">&nbsp;</p></div>
+  <div class="tile p"><h2>Failed</h2><p id="failed" class="value">–</p><p id="failed-note" class="note">&nbsp;</p></div>
+  <div class="tile p" id="flight-tile" hidden><h2>In progress</h2><p id="flight" class="value">–</p><p id="flight-note" class="note">&nbsp;</p></div>
+  <div class="tile w"><h2>Last failure</h2><p id="failure" class="value">–</p><p id="failure-note" class="note">&nbsp;</p></div>
 </section>
 
 <section aria-labelledby="graph-title">
   <div class="bar-title">
-    <h2 id="graph-title">Steps</h2>
+    <h2 id="graph-title"><span class="p">Steps</span><span class="w">Nodes</span></h2>
     <ul class="legend">
       <li><i class="busy"></i>Busy</li>
-      <li><i class="waiting"></i>Waiting for a limit or a retry</li>
-      <li><i class="blocked"></i>Blocked by the next step</li>
+      <li class="p"><i class="waiting"></i>Waiting for a limit or a retry</li>
+      <li><i class="blocked"></i><span>Blocked by the next <span class="p">step</span><span class="w">node</span></span></li>
       <li><i class="idle"></i>Idle</li>
     </ul>
   </div>
+  <p id="large" class="note" hidden>This is too large to draw. See the numbers below.</p>
   <div id="scroll"><div id="graph"><svg id="lines" aria-hidden="true"></svg></div></div>
 </section>
 
 <section aria-labelledby="table-title">
   <h2 id="table-title">All numbers</h2>
   <div class="table"><table>
-    <thead><tr>
-      <th>Step</th><th class="n">Replicas</th><th class="n">In/s</th><th class="n">Out/s</th><th class="n">In</th><th class="n">Out</th>
-      <th class="n">Busy</th><th class="n">Waiting</th><th class="n">Blocked</th><th class="n">Idle</th>
-      <th class="n">Retries</th><th class="n">Failed</th><th class="n">Late</th><th class="n">Ack failed</th><th class="n">Limiter failed</th>
-      <th class="n">In progress</th><th class="n">Oldest</th>
-    </tr></thead>
+    <thead><tr id="head"></tr></thead>
     <tbody id="rows"></tbody>
   </table></div>
   <p class="note">Rates and shares of time cover the last 10 seconds. The other numbers count from the start of the process.</p>
 </section>
 <div id="tip" role="tooltip" hidden></div>
 <noscript>This page needs JavaScript.</noscript>
+<script src="layout.js"></script>
 <script src="dashboard.js"></script>
 </body>
 </html>

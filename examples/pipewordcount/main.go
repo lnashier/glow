@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/lnashier/glow"
+	"github.com/lnashier/glow/dashboard"
 	"github.com/lnashier/glow/pipe"
-	"github.com/lnashier/glow/pipe/dashboard"
 )
 
 func main() {

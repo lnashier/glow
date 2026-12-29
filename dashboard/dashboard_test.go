@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lnashier/glow/dashboard"
 	"github.com/lnashier/glow/pipe"
-	"github.com/lnashier/glow/pipe/dashboard"
 )
 
 func get(t *testing.T, url string) (*http.Response, string) {
@@ -53,6 +53,7 @@ func TestHandler(t *testing.T) {
 		"/pipeline/":              "text/html",
 		"/pipeline/dashboard.css": "text/css",
 		"/pipeline/dashboard.js":  "text/javascript",
+		"/pipeline/layout.js":     "text/javascript",
 		"/pipeline/stats":         "application/json",
 	} {
 		resp, body := get(t, server.URL+path)

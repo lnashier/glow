@@ -73,6 +73,11 @@ func (n *Node) Key() string {
 	return n.key
 }
 
+// Distributor reports whether the node sends each item to only one of its outgoing links, see [Distributor].
+func (n *Node) Distributor() bool {
+	return n.distributor
+}
+
 // Uptime returns how long the node has been running in the current session, or how long it ran in the last one.
 func (n *Node) Uptime() time.Duration {
 	up := n.session.times()
@@ -437,6 +442,7 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 
 		for _, ingressLink := range ingress {
 			nodeWg.Go(func() error {
+				linkCtx := withLink(nodeCtx, ingressLink)
 				process := func() error {
 					emit, finish := n.output(nodeCtx, r, node, egress)
 					defer finish()
@@ -458,7 +464,7 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 							ingressLink.tally.Add(1)
 							n.logData(ctx, "data received", ingressLink.x, node, inData)
 
-							if err := nf(nodeCtx, inData, emit); err != nil {
+							if err := nf(linkCtx, inData, emit); err != nil {
 								return err
 							}
 						}
@@ -505,6 +511,7 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 
 		for _, ingressLink := range ingress {
 			nodeWg.Go(func() error {
+				linkCtx := withLink(nodeCtx, ingressLink)
 				for {
 					select {
 					case <-departed:
@@ -525,7 +532,7 @@ func (n *Network) nodeUp(ctx context.Context, r *run, node *Node) (err error) {
 						ingressLink.tally.Add(1)
 						n.logData(ctx, "data received", ingressLink.x, node, inData)
 
-						nodeErr := nf(nodeCtx, inData, func(any) {})
+						nodeErr := nf(linkCtx, inData, func(any) {})
 						if nodeErr != nil {
 							if errors.Is(nodeErr, ErrNodeGoingAway) {
 								n.log.Debug("node is going away", "node", node.Key())

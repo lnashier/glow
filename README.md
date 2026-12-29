@@ -259,7 +259,8 @@ mux.Handle("/pipeline/", http.StripPrefix("/pipeline", dashboard.Handler("orders
 
 ![The dashboard of the ingest example](docs/images/dashboard.jpg)
 
-There is no access control, so serve it on an internal address. See the [dashboard guide](docs/dashboard.md).
+A `Monitor` does the same for [networks](docs/dashboard.md#networks). There is no access control, so serve the page on an internal
+address. See the [dashboard guide](docs/dashboard.md).
 
 ### Test
 
@@ -410,6 +411,7 @@ net := glow.New(glow.Middleware(func(node string, next glow.NodeFunc) glow.NodeF
 - [ingest](examples/ingest/README.md): a service that reads from a queue, stores batches, and recovers from failures
 - [enrich](examples/enrich/README.md): an import that calls an unreliable API and sets failed orders aside
 - [postgres](examples/postgres/README.md): a service with its queues and its data in PostgreSQL, in several processes
+- [crawler](examples/crawler/README.md): a network with a cycle, which a pipeline can't have
 - [parts](examples/parts/README.md): one pipeline, spread over several processes
 - [All examples](examples/README.md)
 

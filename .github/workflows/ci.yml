@@ -43,6 +43,9 @@ jobs:
           check-latest: true # vulnerabilities in the standard library are fixed in new releases of Go
       - name: Staticcheck
         run: go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...
+      - name: Drawing of the dashboard
+        if: ${{ !cancelled() }}
+        run: node dashboard/layout.test.js
       - name: Govulncheck
         if: ${{ !cancelled() }}
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...

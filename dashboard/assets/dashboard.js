@@ -2,6 +2,8 @@
 
 const every = 1000;   // milliseconds between two requests
 const span = 10;      // seconds that the rates cover
+const mostSteps = 100, mostEdges = 1000; // a larger drawing takes long, and nobody could read it
+const mostLabels = 40; // links of a network with their speed
 const states = [["busy", "Busy"], ["waiting", "Waiting"], ["blocked", "Blocked"], ["idle", "Idle"]];
 const $ = id => document.getElementById(id);
 
@@ -9,9 +11,12 @@ let samples = [];     // of the last seconds, the oldest one first
 let shape = "";       // steps and edges that are drawn
 let boxes = new Map();
 let paths = [];
+let labelled = [];    // links with their speed
 let now = new Map();  // what is shown for each step
 let hovered = null;
+let shown = null;     // the slowest step
 let fed = new Set();  // steps that get items from another one
+let network = false;  // set if it is not a pipeline
 
 // --- numbers ---
 
@@ -52,94 +57,25 @@ function compare(first, last) {
     }
     for (const [state] of states) d.active += s[state] - b[state];
     for (const [state] of states) d.share[state] = d.active > 0 ? (s[state] - b[state]) / d.active : 0;
+    d.work = d.share.busy + d.share.waiting;
+    d.link = null;
+    // A node handles one item at a time for each link, so the busiest link tells whether it is at its limit
+    for (const l of s.lanes ?? []) {
+      const o = b.lanes?.find(o => o.from === l.from) ?? { idle: 0, busy: 0, blocked: 0 };
+      const busy = l.busy - o.busy, all = busy + l.idle - o.idle + l.blocked - o.blocked;
+      if (all > 0 && (!d.link || busy / all > d.link.busy)) d.link = { from: l.from, busy: busy / all };
+    }
+    if (d.link) d.work = d.link.busy;
     return [s.key, d];
   }));
 }
 
-// --- layout ---
+const linkName = e => JSON.stringify([e.from, e.to]);
 
-const width = 190, height = 74, gapX = 28, gapY = 52;
-
-// layout puts each step below the ones it gets items from. An edge that skips a row gets a narrow place in it, so that it doesn't
-// run through a step.
-function layout(steps, edges) {
-  const nodes = new Map(steps.map(s => [s.key, { key: s.key, row: 0, w: width, up: [], down: [] }]));
-  // Steps come after the ones they depend on
-  for (const s of steps) {
-    for (const e of edges) {
-      if (e.to === s.key) nodes.get(e.to).row = Math.max(nodes.get(e.to).row, nodes.get(e.from).row + 1);
-    }
-  }
-  const rows = [];
-  const put = n => (rows[n.row] ??= []).push(n);
-  nodes.forEach(put);
-  const routes = edges.map(e => {
-    const from = nodes.get(e.from), to = nodes.get(e.to), via = [from];
-    for (let row = from.row + 1; row < to.row; row++) {
-      const n = { row, w: 16, up: [], down: [] };
-      put(n);
-      via.push(n);
-    }
-    via.push(to);
-    for (let i = 1; i < via.length; i++) {
-      via[i - 1].down.push(via[i]);
-      via[i].up.push(via[i - 1]);
-    }
-    return { edge: e, via };
-  });
-
-  const place = row => row.forEach((n, i) => { n.at = i; });
-  rows.forEach(place);
-  const mean = (list, f) => list.reduce((sum, n) => sum + f(n), 0) / list.length;
-  const crossings = () => {
-    let n = 0;
-    for (const row of rows) {
-      const links = row.flatMap(a => a.down.map(b => [a.at, b.at]));
-      for (let i = 0; i < links.length; i++) {
-        for (let j = 0; j < i; j++) if ((links[i][0] - links[j][0]) * (links[i][1] - links[j][1]) < 0) n++;
-      }
-    }
-    return n;
-  };
-  let best = crossings(), order = rows.map(r => [...r]);
-  for (let round = 0; round < 12 && best > 0; round++) {
-    const down = round % 2 === 0;
-    for (const row of down ? rows : [...rows].reverse()) {
-      for (const n of row) {
-        const near = down ? n.up : n.down;
-        n.want = near.length ? mean(near, m => m.at) : n.at;
-      }
-      row.sort((a, b) => a.want - b.want || a.at - b.at);
-      place(row);
-    }
-    const c = crossings();
-    if (c < best) { best = c; order = rows.map(r => [...r]); }
-  }
-  order.forEach(place);
-
-  // Move each one towards the middle of its neighbours, as far as the others in its row allow
-  for (const row of order) {
-    let x = 0;
-    for (const n of row) { n.x = x + n.w / 2; x += n.w + gapX; }
-    for (const n of row) n.x -= (x - gapX) / 2;
-  }
-  for (let round = 0; round < 31; round++) {
-    for (const row of round % 2 ? [...order].reverse() : order) {
-      const want = row.map(n => {
-        const near = round % 2 ? n.down : n.up;
-        return near.length ? mean(near, m => m.x) : n.x;
-      });
-      const left = [...want], right = [...want];
-      const apart = i => (row[i].w + row[i - 1].w) / 2 + gapX;
-      for (let i = 1; i < row.length; i++) left[i] = Math.max(left[i], left[i - 1] + apart(i));
-      for (let i = row.length - 2; i >= 0; i--) right[i] = Math.min(right[i], right[i + 1] - apart(i + 1));
-      row.forEach((n, i) => { n.x = (left[i] + right[i]) / 2; });
-    }
-  }
-  const all = order.flat();
-  const min = Math.min(...all.map(n => n.x - n.w / 2)), max = Math.max(...all.map(n => n.x + n.w / 2));
-  for (const n of all) { n.x -= min; n.y = n.row * (height + gapY); }
-  return { nodes, routes, width: max - min, height: order.length * (height + gapY) - gapY };
+// flow returns the items per second of each link of a network.
+function flow(first, last) {
+  const before = new Map(first.edges.map(e => [linkName(e), e.items ?? 0])), seconds = last.now - first.now;
+  return new Map(last.edges.map(e => [linkName(e), seconds > 0 ? ((e.items ?? 0) - (before.get(linkName(e)) ?? 0)) / seconds : 0]));
 }
 
 // --- drawing ---
@@ -159,35 +95,55 @@ function draw(data) {
   paths = [];
   fed = new Set(data.edges.filter(e => !e.queue).map(e => e.to));
   hide();
-  if (data.steps.length === 0) return;
+  const large = data.steps.length > mostSteps || data.edges.length > mostEdges;
+  $("large").hidden = !large;
+  $("scroll").hidden = large || data.steps.length === 0;
+  if (large || data.steps.length === 0) return;
   const l = layout(data.steps, data.edges);
   graph.style.width = l.width + "px";
   graph.style.height = l.height + "px";
 
-  for (const { edge, via } of l.routes) {
-    const kind = edge.failed ? "failed" : edge.queue ? "queue" : "";
-    const end = via.at(-1);
-    let d = `M${via[0].x},${via[0].y + height}`, x = via[0].x, y = via[0].y + height;
-    for (const n of via.slice(1)) {
-      const middle = (y + n.y) / 2;
-      d += ` C${x},${middle} ${n.x},${middle} ${n.x},${n === end ? n.y - 6 : n.y}`;
-      if (n !== end) d += ` V${n.y + height}`;
-      x = n.x; y = n.y + height;
-    }
-    for (const [shape, name] of [[d, kind], [`M${end.x - 4},${end.y - 8} h8 l-4,7 z`, "arrow " + kind]]) {
+  const add = (edge, d, arrow, kind) => {
+    for (const [shape, name] of [[d, kind], [arrow, "arrow " + kind]]) {
       const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
       path.setAttribute("d", shape);
       path.setAttribute("class", name);
       lines.append(path);
       paths.push({ path, edge });
     }
-    if (kind) {
-      const label = make("span", "label", kind);
-      label.style.left = (via[0].x + via[1].x) / 2 + "px";
-      label.style.top = via[0].y + height + gapY / 2 - 2 + "px";
-      graph.append(label);
-    }
+  };
+  const labels = [];
+  const write = (edge, x, y, text) => {
+    const label = make("span", "label", text);
+    label.style.left = x + "px";
+    label.style.top = y + "px";
+    graph.append(label);
+    labels.push({ label, edge });
+  };
+  for (const { edge, up, points } of l.lines) {
+    const kind = edge.failed ? "failed" : edge.queue ? "queue" : edge.paused ? "paused" : "";
+    const last = points.length - 1;
+    let d = "";
+    points.forEach(([x, y], i) => {
+      // Leave room for the arrow
+      if (i === 0) d = `M${x},${up ? y + 6 : y}`;
+      else if (i % 2 === 0) d += ` V${y}`;
+      else {
+        const [x0, y0] = points[i - 1], middle = (y0 + y) / 2;
+        d += ` C${x0},${middle} ${x},${middle} ${x},${i === last && !up ? y - 6 : y}`;
+      }
+    });
+    const [x, y] = points[up ? 0 : last];
+    add(edge, d, up ? `M${x - 4},${y + 8} h8 l-4,-7 z` : `M${x - 4},${y - 8} h8 l-4,7 z`, kind);
+    const [[x0, y0], [x1, y1]] = up ? points.slice(-2) : points;
+    const text = edge.failed || edge.queue || edge.paused ? kind : "";
+    if (text || network && data.edges.length <= mostLabels) write(edge, (x0 + x1) / 2, (y0 + y1) / 2 - 2, text);
   }
+  for (const { edge, node } of l.loops) {
+    const x = node.x + width / 2, y = node.y + height / 2;
+    add(edge, `M${x},${y + 14} h6 q8,0 8,-8 v-12 q0,-8 -8,-8 h-1`, `M${x + 7},${y - 18} v8 l-7,-4 z`, edge.paused ? "paused" : "");
+  }
+  labelled = labels;
 
   for (const s of data.steps) {
     const n = l.nodes.get(s.key);
@@ -195,9 +151,10 @@ function draw(data) {
     box.type = "button";
     Object.assign(box.style, { left: n.x - width / 2 + "px", top: n.y + "px", width: width + "px", height: height + "px" });
     const key = make("span", "key"), line = make("span", "rate"), split = make("span", "split");
-    key.append(make("span", "", s.key), make("span", "times", s.replicas > 1 ? "×" + s.replicas : ""));
-    const speed = make("span"), bad = make("span", "bad");
-    line.append(speed, bad);
+    const most = network ? "" : s.replicas > 1 ? "×" + s.replicas : "";
+    key.append(make("span", "", s.key), make("span", "times", s.distributor ? "shares" : most));
+    const speed = make("span"), note = make("span");
+    line.append(speed, note);
     const parts = states.map(([state]) => make("span", "part " + state));
     split.append(...parts);
     box.append(key, line, split);
@@ -206,10 +163,11 @@ function draw(data) {
     box.addEventListener("focus", () => show(s.key));
     box.addEventListener("blur", hide);
     graph.append(box);
-    boxes.set(s.key, { box, speed, bad, parts });
+    boxes.set(s.key, { box, speed, note, split, parts });
   }
   // If the drawing is wider than the page, begin where the pipeline does
-  $("scroll").scrollLeft = l.nodes.get(data.steps[0].key).x + 20 - $("scroll").clientWidth / 2;
+  const first = data.steps.find(s => !fed.has(s.key)) ?? data.steps[0];
+  $("scroll").scrollLeft = l.nodes.get(first.key).x + 20 - $("scroll").clientWidth / 2;
 }
 
 function show(key) {
@@ -243,11 +201,16 @@ function tip() {
     row.append(left, make("span", "", value));
     t.append(row);
   };
-  for (const [state, name] of states) {
+  if (s.stream) line("Reads the items itself", "times are not known");
+  else for (const [state, name] of used()) {
     if (state === "busy" && !fed.has(hovered)) line("Reading or waiting for input", percent(d.share.busy), "idle");
     else line(name, percent(d.share[state]), state);
   }
-  if (s.replicas > 1) line("Replicas", count(s.replicas));
+  if (network) {
+    if (s.lanes?.length > 1 && d.link) line("Busiest link", `${d.link.from}, ${percent(d.link.busy)}`);
+    if (s.distributor) line("Shares its items", "each goes to one link");
+    if (s.state) line("State", words[s.state]);
+  } else if (s.replicas > 1) line("Replicas", count(s.replicas));
   line("In", `${count(s.in)} (${rate(d.inRate)}/s)`);
   line("Out", `${count(s.out)} (${rate(d.outRate)}/s)`);
   for (const [name, n] of [["Retries", s.retries], ["Failed", s.failed], ["Late", s.late], ["Ack failed", s.ackFailed], ["Limiter failed", s.limiterFailed]]) {
@@ -268,8 +231,17 @@ function tip() {
 
 // --- what is shown ---
 
+const words = { left: "has left", failed: "has failed", done: "is done" };
+
+// used returns what a step can do. Nodes of a network don't wait for limits or retries.
+const used = () => network ? states.filter(([state]) => state !== "waiting") : states;
+
 function update(data) {
-  const next = JSON.stringify([data.steps.map(s => [s.key, s.replicas]), data.edges]);
+  network = data.kind === "network";
+  document.documentElement.classList.toggle("network", network);
+  $("problem").hidden = !data.problem;
+  $("problem").textContent = data.problem ?? "";
+  const next = JSON.stringify([data.steps.map(s => [s.key, s.replicas, s.distributor]), data.edges.map(e => ({ ...e, items: 0 }))]);
   if (next !== shape) {
     samples = [];
     shape = next;
@@ -284,48 +256,64 @@ function update(data) {
 
   const recent = samples.length > 1 ? compare(samples.at(-2), data) : now;
   const running = [...recent.values()].some(d => d.active > 0);
-  const text = data.steps.length === 0 ? "No steps" : running ? "Running for " + time(data.uptime)
+  const text = data.steps.length === 0 ? "Nothing to show" : running ? "Running for " + time(data.uptime)
     : samples.length < 2 ? "Connecting…" : data.uptime > 0 ? "Stopped after " + time(data.uptime) : "Not started";
   state(running ? "running" : "", text);
   $("name").textContent = data.name;
   document.title = data.name;
   summary(data, running);
 
-  data.steps.forEach(s => {
+  for (const s of data.steps) {
     const d = now.get(s.key), b = boxes.get(s.key);
-    b.speed.textContent = rate(Math.max(d.inRate, d.outRate)) + "/s";
-    b.bad.textContent = s.failed > 0 ? "⚠ " + count(s.failed) + " failed" : "";
-    states.forEach(([state], i) => { b.parts[i].style.flex = d.active > 0 ? `${d.share[state]} 0 0` : state === "idle" ? "1" : "0"; });
-    states.forEach(([state], i) => { b.parts[i].hidden = d.active > 0 ? d.share[state] < 0.005 : state !== "idle"; });
-    b.box.setAttribute("aria-label", `${s.key}, ${rate(Math.max(d.inRate, d.outRate))} items per second, ` +
-      states.map(([state, name]) => name + " " + percent(d.share[state])).join(", ") + (s.failed > 0 ? `, ${s.failed} failed` : ""));
-  });
+    if (!b) continue;
+    const speed = rate(Math.max(d.inRate, d.outRate));
+    b.speed.textContent = speed + "/s";
+    b.note.textContent = s.failed > 0 ? "⚠ " + count(s.failed) + " failed" : s.state === "failed" ? "⚠ failed" : running && s.state ? words[s.state].split(" ").at(-1) : "";
+    b.note.className = s.failed > 0 || s.state === "failed" ? "bad" : "";
+    b.split.classList.toggle("unknown", s.stream === true);
+    states.forEach(([state], i) => {
+      b.parts[i].style.flex = d.active > 0 ? `${d.share[state]} 0 0` : state === "idle" ? "1" : "0";
+      b.parts[i].hidden = d.active > 0 ? d.share[state] < 0.005 : state !== "idle";
+    });
+    b.box.setAttribute("aria-label", `${s.key}, ${speed} items per second, ` + (s.stream ? "times are not known"
+      : used().map(([state, name]) => name + " " + percent(d.share[state])).join(", ")) + (b.note.textContent ? ", " + b.note.textContent : ""));
+  }
+  if (network) {
+    const speeds = flow(samples[0], data);
+    for (const { label, edge } of labelled) if (!edge.paused) label.textContent = rate(speeds.get(linkName(edge))) + "/s";
+  }
   table(data);
   if (hovered) tip();
 }
 
 function summary(data, running) {
   // The function of a first step also waits for its input, so being busy doesn't mean that it is slow
-  let slowest = null;
+  let slowest = null, most = 0;
   for (const d of now.values()) {
-    d.work = d.share.busy + d.share.waiting;
-    if (fed.has(d.step.key) && d.work >= 0.5 && (!slowest || d.work > slowest.work)) slowest = d;
+    if (!fed.has(d.step.key) || d.step.stream || d.work < 0.5) continue;
+    // Stay with the one from before unless the difference is clear, or it would jump between steps that are equally slow
+    const work = d.work + (d.step.key === shown ? 0.05 : 0);
+    if (!slowest || work > most) { slowest = d; most = work; }
   }
   if (!running) slowest = null;
+  shown = slowest?.step.key;
   const known = samples.length > 1;
   boxes.forEach((b, key) => b.box.classList.toggle("slowest", slowest?.step.key === key));
   $("slowest").textContent = slowest ? slowest.step.key : known ? "None" : "–";
   $("slowest").title = slowest ? slowest.step.key : "";
-  $("slowest-why").textContent = !known ? "Measuring…" : !running ? "The pipeline is not running"
-    : !slowest ? "Every step has time left"
-    : slowest.share.waiting > slowest.share.busy ? `${percent(slowest.share.waiting)} of the time waiting for a limit or a retry`
-    : `${percent(slowest.share.busy)} busy` + (slowest.step.replicas > 1 ? ` with ${slowest.step.replicas} replicas` : ", with one replica");
+  $("slowest-why").textContent = !known ? "Measuring…" : !running ? `The ${network ? "network" : "pipeline"} is not running`
+    : !slowest ? `Every ${network ? "node" : "step"} has time left` : why(slowest);
 
   const targets = new Set(data.edges.map(e => e.to));
   const first = data.steps.filter(s => !targets.has(s.key));
   const sum = f => first.reduce((n, s) => n + f(s), 0);
   $("read").textContent = known ? rate(sum(s => now.get(s.key).outRate)) : "–";
   $("read-total").textContent = count(sum(s => s.out)) + " in total";
+  if (network) {
+    $("failure").textContent = data.failure ? "⚠ " + data.failure.node : "None";
+    $("failure-note").textContent = data.failure ? time(Math.floor(data.failure.ago)) + " ago, see the log" : "An error ends the run";
+    return;
+  }
 
   const failed = data.steps.reduce((n, s) => n + s.failed, 0), retries = data.steps.reduce((n, s) => n + s.retries, 0);
   $("failed").textContent = (failed > 0 ? "⚠ " : "") + count(failed);
@@ -338,21 +326,44 @@ function summary(data, running) {
   $("flight-note").textContent = flight > 0 ? "oldest for " + time(oldest) : "nothing to acknowledge";
 }
 
+function why(d) {
+  if (d.link) {
+    const more = d.step.lanes.length > 1 ? ` with items from ${d.link.from}` : "";
+    return percent(d.link.busy) + " busy" + more;
+  }
+  if (d.share.waiting > d.share.busy) return `${percent(d.share.waiting)} of the time waiting for a limit or a retry`;
+  return `${percent(d.share.busy)} busy` + (d.step.replicas > 1 ? ` with ${d.step.replicas} replicas` : ", with one replica");
+}
+
+// Each column has a title, a text and, if needed, a class for the cell.
+const some = n => n ? "" : "zero", bad = n => n ? "bad" : "zero", all = n => n.toLocaleString("en");
+const share = (state, title) => [title, d => d.step.stream ? "–" : percent(d.share[state]), d => d.step.stream || d.share[state] === 0 ? "zero" : ""];
+const both = [["In/s", d => rate(d.inRate)], ["Out/s", d => rate(d.outRate)], ["In", d => all(d.step.in)], ["Out", d => all(d.step.out)]];
+const columns = {
+  pipeline: [
+    ["Replicas", d => d.step.replicas], ...both, ...states.map(([state, title]) => share(state, title)),
+    ["Retries", d => all(d.step.retries), d => some(d.step.retries)],
+    ["Failed", d => all(d.step.failed), d => bad(d.step.failed)],
+    ["Late", d => all(d.step.late), d => bad(d.step.late)],
+    ["Ack failed", d => all(d.step.ackFailed), d => bad(d.step.ackFailed)],
+    ["Limiter failed", d => all(d.step.limiterFailed), d => bad(d.step.limiterFailed)],
+    ["In progress", d => all(d.step.inFlight), d => some(d.step.inFlight)],
+    ["Oldest", d => d.step.inFlight ? time(d.step.oldest) : "–", d => some(d.step.inFlight)],
+  ],
+  network: [
+    ["Links in", d => d.step.replicas, d => some(d.step.replicas)], ...both,
+    share("busy", "Busy"), share("blocked", "Blocked"), share("idle", "Idle"),
+    ["Busiest link", d => d.link ? `${d.link.from}, ${percent(d.link.busy)}` : "–", d => d.link ? "" : "zero"],
+    ["State", d => d.step.state ? words[d.step.state] : "–", d => d.step.state === "failed" ? "bad" : d.step.state ? "" : "zero"],
+  ],
+};
+
 function table(data) {
+  const used = columns[network ? "network" : "pipeline"];
+  $("head").replaceChildren(make("th", "", network ? "Node" : "Step"), ...used.map(([title]) => make("th", "n", title)));
   $("rows").replaceChildren(...data.steps.map(s => {
     const d = now.get(s.key), tr = make("tr");
-    tr.append(make("td", "", s.key));
-    const cell = (text, name = "") => tr.append(make("td", "n " + name, text));
-    cell(s.replicas);
-    cell(rate(d.inRate));
-    cell(rate(d.outRate));
-    cell(s.in.toLocaleString("en"));
-    cell(s.out.toLocaleString("en"));
-    for (const [state] of states) cell(percent(d.share[state]), d.share[state] === 0 ? "zero" : "");
-    cell(s.retries.toLocaleString("en"), s.retries ? "" : "zero");
-    for (const n of [s.failed, s.late, s.ackFailed, s.limiterFailed]) cell(n.toLocaleString("en"), n ? "bad" : "zero");
-    cell(s.inFlight.toLocaleString("en"), s.inFlight ? "" : "zero");
-    cell(s.inFlight ? time(s.oldest) : "–", s.inFlight ? "" : "zero");
+    tr.append(make("td", "", s.key), ...used.map(([, text, name]) => make("td", "n " + (name ? name(d) : ""), text(d))));
     return tr;
   }));
 }

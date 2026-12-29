@@ -21,9 +21,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/lnashier/glow/dashboard"
 	"github.com/lnashier/glow/internal/queueserver"
 	"github.com/lnashier/glow/pipe"
-	"github.com/lnashier/glow/pipe/dashboard"
 	"github.com/lnashier/glow/pipe/memqueue"
 )
 
