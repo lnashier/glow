@@ -24,6 +24,8 @@ All the examples can show what they do on the [dashboard](../docs/dashboard.md) 
 
 [A Queue And A Database In PostgreSQL](postgres/README.md)
 
+[A Service With Queues In Amazon SQS](sqs/README.md)
+
 [One Pipeline In Several Processes](parts/README.md)
 
 [Several Processes On Shared Queues](workers/README.md)

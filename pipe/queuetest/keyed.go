@@ -30,6 +30,7 @@ func RunKeyed(t *testing.T, open func(t *testing.T) (connect func() pipe.KeyedQu
 	}{
 		{"KeepsKeys", testKeepsKeys},
 		{"OneProcess", testOneProcess},
+		{"ReleasedFirst", testReleasedFirst},
 		{"ProcessesComeAndGo", testComeAndGo},
 		{"NoKey", testNoKey},
 	} {
@@ -69,6 +70,31 @@ func testOneProcess(t *testing.T, connect func() pipe.KeyedQueue) {
 		}
 	}
 	drain(t, []pipe.KeyedQueue{a, b}, len(all)-(len(got)+1)/2)
+}
+
+// A process gives messages back in the order it got them, while it still works on others with the same key. Many queues deliver the
+// oldest message of a key again at once then, and a process that works on the key would not be the only one anymore.
+func testReleasedFirst(t *testing.T, connect func() pipe.KeyedQueue) {
+	a, b := connect(), connect()
+	all := numbered(0, 5)
+	for i := range all {
+		all[i].Key = "key"
+	}
+	publish(t, a, all...)
+
+	got := receiveFor(t, a, 4, time.Second) // it is fine if the queue delivers only one of them at a time
+	if len(got) == 0 {
+		t.Fatal("got no message")
+	}
+	for i, d := range got[:len(got)-1] {
+		release(t, pipe.Redelivery{}, d)
+		if other := receiveFor(t, b, 1, quiet); len(other) > 0 {
+			t.Fatalf("%s was delivered to another process after its release, while %s with the same key was still in progress in the first one",
+				other[0].ID, got[i+1].ID)
+		}
+	}
+	ack(t, got[len(got)-1])
+	drain(t, []pipe.KeyedQueue{a, b}, len(all)-1)
 }
 
 // drain acknowledges n messages that any of the processes gets.

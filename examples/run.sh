@@ -7,19 +7,28 @@
 #   examples/run.sh             run all the examples
 #   examples/run.sh <dir>...    run the given examples
 #
-# Examples that need a database are skipped unless DATABASE_URL is set.
+# Examples that need a server are skipped unless the variable with its address is set, see needs.
 
 set -u
 
 interval=3 # seconds between the stop signals, some examples run more than one session
 limit=30   # seconds for an example to finish
 
+# needs prints the name of the variable that an example needs.
+needs() {
+	case $(basename "$1") in
+	postgres) echo DATABASE_URL ;;
+	sqs) echo SQS_ENDPOINT ;;
+	esac
+}
+
 run() {
-	local dir=$1 tmp pid code=0 begin next now result=ok
+	local dir=$1 tmp pid code=0 begin next now result=ok need
 	tmp=$(mktemp -d)
 
-	if [[ -f $dir/compose.yaml && -z ${DATABASE_URL-} ]]; then
-		echo "skip  $dir: needs a database, see its README.md"
+	need=$(needs "$(cd "$dir" && pwd)")
+	if [[ -n $need && -z ${!need-} ]]; then
+		echo "skip  $dir: needs a server in $need, see its README.md"
 		rm -rf "$tmp"
 		return
 	fi

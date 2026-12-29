@@ -144,7 +144,7 @@ function. A channel instead of a context would need a goroutine for each call, a
 
 ## Steps
 
-Each one ends with something that works, and is committed only when you say so.
+Each one ends with something that works.
 
 1. **`PublishError`** in `Through`, with tests: safe ones never repeated, only the right item blamed, full for some, a wrong length,
    stopping in between. The random tests get a queue that fails for single messages.

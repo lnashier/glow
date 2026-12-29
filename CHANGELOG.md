@@ -11,6 +11,9 @@ before:
   again. Before, one failed message made copies of the whole group, up to 1000 messages.
 - `Delivery.Context` tells that the source has taken an item back, for example because its lease has ended. Glow stops working on it.
   `StepStats.Lost` counts these items, and the dashboard shows them.
+- `queuetest.RunKeyed` also releases the first message of a key while others are in progress. A queue that then gives the key to another
+  process passed the tests most of the time before.
+- An example with Amazon SQS, `sqs`. Its adapter works with standard and FIFO queues.
 
 The dashboard, and more about networks:
 
