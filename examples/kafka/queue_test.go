@@ -311,8 +311,8 @@ func TestStuck(t *testing.T) {
 	}
 }
 
-// partitions returns which partitions belong to the process.
-func partitions(q *Queue) (all []int32) {
+// partitionsOf returns which partitions belong to the process.
+func partitionsOf(q *Queue) (all []int32) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.member == nil {
@@ -366,7 +366,7 @@ func TestMove(t *testing.T) {
 			case <-d.Context.Done():
 			}
 			partition := int32(partitioner.Partition(&kgo.Record{Key: []byte(d.Item.Key)}, 6))
-			if slices.Contains(partitions(q), partition) {
+			if slices.Contains(partitionsOf(q), partition) {
 				t.Errorf("%s was told to stop in process %d, but its partition stays there", d.ID, id)
 			}
 			mu.Lock()
@@ -408,12 +408,12 @@ func TestMove(t *testing.T) {
 	}
 	run(1, a, 3*testSession)
 	run(2, b, 0)
-	until(t, "both have three partitions", func() bool { return len(partitions(a)) == 3 && len(partitions(b)) == 3 })
+	until(t, "both have three partitions", func() bool { return len(partitionsOf(a)) == 3 && len(partitionsOf(b)) == 3 })
 	mustPublish(t, a, messages(200)...)
 	until(t, "all messages are in progress", func() bool { mu.Lock(); defer mu.Unlock(); return started == 200 })
 	begin := time.Now()
 	run(3, c, 0)
-	until(t, "the third one has two partitions", func() bool { return len(partitions(c)) == 2 })
+	until(t, "the third one has two partitions", func() bool { return len(partitionsOf(c)) == 2 })
 	if took := time.Since(begin); took < 3*testSession {
 		t.Errorf("it has got them after %v, while the first process was still working on them", took)
 	}

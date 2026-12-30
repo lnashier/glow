@@ -15,6 +15,7 @@ before:
   process passed the tests most of the time before. It also accepts queues that give each process a part of the messages, such as the
   partitions of a log, and queues that take a few seconds to let a process join.
 - An example with Amazon SQS, `sqs`. Its adapter works with standard and FIFO queues.
+- An example with Kafka, `kafka`. Its adapter acknowledges each message by itself, and only a few are done again after a crash.
 
 The dashboard, and more about networks:
 

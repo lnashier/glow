@@ -177,6 +177,47 @@ func TestNoteOfFullPartition(t *testing.T) {
 	}
 }
 
+// The process has stopped when a message was holding back the position for many others. The next one must not pause the partition before
+// it has the message.
+func TestFullAgain(t *testing.T) {
+	p := newPartition(0)
+	p.restore(0, "")
+	stuck := p.receive(&kgo.Record{Offset: 0})
+	p.handOut(stuck)
+	for offset := int64(1); !p.full(); offset++ {
+		rec := p.receive(&kgo.Record{Offset: offset})
+		p.handOut(rec)
+		p.done(rec)
+	}
+	if p.next != mostAhead+1 {
+		t.Errorf("it is full after %d messages", p.next)
+	}
+	q := newPartition(0)
+	q.restore(p.snapshot())
+	if q.full() {
+		t.Error("it is paused before the message can come again")
+	}
+	if rec := q.receive(&kgo.Record{Offset: 0}); rec == nil || rec.deliveries != 2 || !q.full() {
+		t.Errorf("got %+v, and full is %t", rec, q.full())
+	}
+
+	// The same with many open messages
+	many := map[int64]int{}
+	for offset := range int64(mostOpen + 100) {
+		many[offset] = 1
+	}
+	q = newPartition(0)
+	q.restore(0, writeNote(0, mostOpen+100, many))
+	for offset := int64(0); !q.full(); offset++ {
+		if q.receive(&kgo.Record{Offset: offset}) == nil {
+			t.Fatalf("%d is lost", offset)
+		}
+	}
+	if len(q.open) != mostOpen {
+		t.Errorf("it is full with %d messages", len(q.open))
+	}
+}
+
 func TestBadNote(t *testing.T) {
 	good := writeNote(5, 90, map[int64]int{7: 1, 50: 3})
 	for _, note := range []string{"", "x", noteMark, noteMark + "!", "written by another program", good[:len(good)-1], strings.Replace(good, "1", "2", 1), writeNote(5, 6, map[int64]int{50: 1})} {

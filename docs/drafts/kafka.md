@@ -1,6 +1,6 @@
 # Plan: an example with Kafka
 
-Status: written on 2026-12-28, approved on 2026-12-30. Steps 1 and 2 are done. Unlike the plan for [Amazon SQS](hosted-queue.md), this one was
+Status: written on 2026-12-28, approved on 2026-12-30. Steps 1 to 3 are done. Unlike the plan for [Amazon SQS](hosted-queue.md), this one was
 written after trying it: a rough adapter of about 650 lines ran against Kafka 4.4.0 and against a fake server. It is not kept. What was not tried is
 [listed below](#not-tried).
 
@@ -165,12 +165,15 @@ Files: `queue.go` (the adapter), `state.go` (the state of a partition and the no
 
 ## Mistakes to avoid
 
-All of these happened with the rough adapter, and each of them gets a test:
+The first three happened with the rough adapter, the last one with the real one. Each of them has a test:
 
 1. **A commit that is given up halfway.** The last commit has to wait for the one before, and must not cancel it. Otherwise, the last acks are lost.
 2. **Forgetting the old note.** After a restart, the first commit must contain what the note said about messages that didn't arrive yet. Otherwise, messages that were
    done come again.
 3. **A message that is in two places.** It was handed out, and still in the list of waiting ones. Its ack was undone when the process left.
+4. **A partition that is paused forever.** A process stopped when one message was holding back 5,000 others. The next one read that from the note, and sometimes paused the
+   partition before the message had come again. So a partition is paused only because of messages that are already here. This showed up once in 12 runs of all tests
+   under load.
 
 ## Changes to `queuetest`
 
@@ -195,6 +198,15 @@ The tests also wait longer for the first message of a process.
 - **The tests with real processes also run with the fake server**, so nobody needs Docker for them.
 - With 4 kills, 150 to 330 of 12,000 messages were done again.
 
+## What came out differently in step 3
+
+- **10,000 events take 7 to 11 seconds**, most of that for the session of the killed process. They are stored in about 250 batches, as with PostgreSQL, and not in about 1,500
+  as with Amazon SQS, where a batch has at most 10 events.
+- **Like in the example with Amazon SQS, no step ends the run because something is down.** Events that can't be stored or rejected go back, and events for the second queue
+  wait in place.
+- **The client of the store keeps its connections.** By default, only two are kept, and 3,000 events needed 1,300 new ones. With several tests at the same time, the
+  machine ran out of ports. The example with Amazon SQS had the same mistake.
+
 ## Not tried
 
 - **Several brokers**, and a partition that moves to another one while messages are in progress.
@@ -209,7 +221,7 @@ The README names the first three as not tested.
 
 1. **`queuetest`**: the two changes, tested with all queues of the project. Done.
 2. **The adapter** with its tests, first `state.go`. Done.
-3. **The service**, with three processes, the kill, the dashboard and the README, and links in both lists of examples.
+3. **The service**, with three processes, the kill, the dashboard and the README, and links in both lists of examples. Done.
 4. **CI**, the guides and the changelog. The part about positions in the [queue guide](../queues.md#other-kinds-of-queues) gets the note, the shared member, the own
    clock and the three mistakes.
 

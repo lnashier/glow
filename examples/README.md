@@ -26,6 +26,8 @@ All the examples can show what they do on the [dashboard](../docs/dashboard.md) 
 
 [A Service With Queues In Amazon SQS](sqs/README.md)
 
+[A Service With Queues In Kafka](kafka/README.md)
+
 [One Pipeline In Several Processes](parts/README.md)
 
 [Several Processes On Shared Queues](workers/README.md)

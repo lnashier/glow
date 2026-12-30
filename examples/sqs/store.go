@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/lnashier/glow/pipe"
 )
@@ -130,6 +131,13 @@ func (s *store) check(want totals) error {
 type storeClient struct {
 	url  string
 	http *http.Client
+}
+
+// newStoreClient returns a client that keeps its connections. By default, only two are kept, and the others are made again for each call.
+func newStoreClient(url string) *storeClient {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConnsPerHost = 32
+	return &storeClient{url, &http.Client{Transport: t, Timeout: 10 * time.Second}}
 }
 
 var errNoAccount = errors.New("no such account")

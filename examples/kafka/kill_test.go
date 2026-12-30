@@ -49,7 +49,7 @@ func workerMain() {
 			return nil, ctx.Err()
 		}
 		c, err := new(net.Dialer).DialContext(ctx, network, address)
-		return badConn{c, &cut}, err
+		return &badConn{Conn: c, cut: &cut}, err
 	}))
 	if err != nil {
 		panic(err)
@@ -82,22 +82,36 @@ func workerMain() {
 	}
 }
 
+// badConn is a connection that is dead for as long as cut is set. What is written meanwhile disappears, so it is broken after that, as
+// when a firewall has forgotten it.
 type badConn struct {
 	net.Conn
-	cut *atomic.Bool
+	cut    *atomic.Bool
+	broken atomic.Bool
 }
 
-func (c badConn) Read(b []byte) (int, error) {
+var errBroken = errors.New("connection reset")
+
+func (c *badConn) Read(b []byte) (int, error) {
 	n, err := c.Conn.Read(b)
 	for c.cut.Load() {
+		c.broken.Store(true)
 		time.Sleep(10 * time.Millisecond)
+	}
+	if c.broken.Load() {
+		return 0, errBroken
 	}
 	return n, err
 }
 
-func (c badConn) Write(b []byte) (int, error) {
+func (c *badConn) Write(b []byte) (int, error) {
 	if c.cut.Load() {
+		c.broken.Store(true)
 		return len(b), nil
+	}
+	if c.broken.Load() {
+		_ = c.Conn.Close() // wakes up Read
+		return 0, errBroken
 	}
 	return c.Conn.Write(b)
 }
@@ -127,13 +141,13 @@ func newWorkers(t *testing.T, messages int) *workers {
 	return w
 }
 
-type worker struct {
+type process struct {
 	*exec.Cmd
 	input  interface{ Write([]byte) (int, error) }
 	exited chan struct{}
 }
 
-func (w *workers) start(args ...string) *worker {
+func (w *workers) start(args ...string) *process {
 	w.t.Helper()
 	c := exec.Command(os.Args[0], append(args, w.args...)...)
 	c.Env = append(os.Environ(), "GLOW_TEST_WORKER=1")
@@ -192,10 +206,10 @@ func (w *workers) start(args ...string) *worker {
 		}
 	})
 	w.t.Cleanup(func() { _ = c.Process.Kill() })
-	return &worker{c, in, exited}
+	return &process{c, in, exited}
 }
 
-func (w *workers) stop(all ...*worker) {
+func (w *workers) stop(all ...*process) {
 	for _, c := range all {
 		_ = c.Process.Signal(syscall.SIGTERM)
 	}
@@ -241,7 +255,7 @@ func TestComeAndGo(t *testing.T) {
 	t.Parallel()
 	const messages = 12_000
 	w := newWorkers(t, messages)
-	all := []*worker{w.start("-work", "10ms"), w.start("-work", "10ms"), w.start("-work", "10ms")}
+	all := []*process{w.start("-work", "10ms"), w.start("-work", "10ms"), w.start("-work", "10ms")}
 	for i := 0; w.count() < messages*2/3 && i < 20; i++ {
 		time.Sleep(700 * time.Millisecond)
 		w.stop(all[i%3])
@@ -259,7 +273,7 @@ func TestKill(t *testing.T) {
 	t.Parallel()
 	const messages, kills = 12_000, 4
 	w := newWorkers(t, messages)
-	all := []*worker{w.start("-work", "3ms"), w.start("-work", "3ms"), w.start("-work", "3ms")}
+	all := []*process{w.start("-work", "3ms"), w.start("-work", "3ms"), w.start("-work", "3ms")}
 	for i := range kills {
 		w.wait((i+1)*messages/(kills+2), 30*time.Second)
 		_ = all[i%3].Process.Kill()
@@ -301,6 +315,8 @@ func TestPoison(t *testing.T) {
 	if !w.isAside("m300") {
 		t.Error("the message was not set aside")
 	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	t.Logf("%d starts, %d messages were set aside", starts, len(w.aside))
 }
 

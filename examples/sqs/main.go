@@ -87,7 +87,7 @@ func (w worker) run(ctx context.Context) error {
 		return err
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil)).With("process", os.Getpid())
-	p := newPipeline(logger, incoming, priced, &storeClient{w.store, &http.Client{Timeout: 10 * time.Second}})
+	p := newPipeline(logger, incoming, priced, newStoreClient(w.store))
 	if w.port > 0 {
 		show(w.port, w.first, p)
 	}

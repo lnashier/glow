@@ -152,9 +152,10 @@ func (p *partition) position() int64 {
 	return first
 }
 
-// full reports whether the partition should be paused.
+// full reports whether the partition should be paused. That must end by itself, so it can only be for messages that are here. The ones
+// that the note calls open still have to be received again.
 func (p *partition) full() bool {
-	return len(p.open)+len(p.known) >= mostOpen || p.next-p.position() > mostAhead
+	return len(p.open) >= mostOpen || len(p.known) == 0 && p.next-p.position() > mostAhead
 }
 
 // snapshot returns what to store.
