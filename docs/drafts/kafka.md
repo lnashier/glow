@@ -1,6 +1,6 @@
 # Plan: an example with Kafka
 
-Status: written on 2026-12-28, approved on 2026-12-30. Step 1 is done. Unlike the plan for [Amazon SQS](hosted-queue.md), this one was
+Status: written on 2026-12-28, approved on 2026-12-30. Steps 1 and 2 are done. Unlike the plan for [Amazon SQS](hosted-queue.md), this one was
 written after trying it: a rough adapter of about 650 lines ran against Kafka 4.4.0 and against a fake server. It is not kept. What was not tried is
 [listed below](#not-tried).
 
@@ -185,6 +185,16 @@ Both are done, and came out differently than planned:
 
 The tests also wait longer for the first message of a process.
 
+## What came out differently in step 2
+
+- **The adapter has almost 1,000 lines** in three files. The member of the group has a file of its own.
+- **A partition is paused at 900 open messages, and a call returns up to 250.** Up to two more calls can be on their way when it is paused, and all of that has to fit into the
+  note.
+- **A lock guards the state**, and not a goroutine of its own. The state of a message is in one place only, and each change is one call, so the mistakes with messages in two
+  places can't happen. A model checks 300 random histories of a partition, with crashes.
+- **The tests with real processes also run with the fake server**, so nobody needs Docker for them.
+- With 4 kills, 150 to 330 of 12,000 messages were done again.
+
 ## Not tried
 
 - **Several brokers**, and a partition that moves to another one while messages are in progress.
@@ -198,7 +208,7 @@ The README names the first three as not tested.
 ## Steps
 
 1. **`queuetest`**: the two changes, tested with all queues of the project. Done.
-2. **The adapter** with its tests, first `state.go`.
+2. **The adapter** with its tests, first `state.go`. Done.
 3. **The service**, with three processes, the kill, the dashboard and the README, and links in both lists of examples.
 4. **CI**, the guides and the changelog. The part about positions in the [queue guide](../queues.md#other-kinds-of-queues) gets the note, the shared member, the own
    clock and the three mistakes.

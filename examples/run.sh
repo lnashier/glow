@@ -19,6 +19,7 @@ needs() {
 	case $(basename "$1") in
 	postgres) echo DATABASE_URL ;;
 	sqs) echo SQS_ENDPOINT ;;
+	kafka) echo KAFKA_BROKERS ;;
 	esac
 }
 
