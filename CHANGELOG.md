@@ -12,7 +12,8 @@ before:
 - `Delivery.Context` tells that the source has taken an item back, for example because its lease has ended. Glow stops working on it.
   `StepStats.Lost` counts these items, and the dashboard shows them.
 - `queuetest.RunKeyed` also releases the first message of a key while others are in progress. A queue that then gives the key to another
-  process passed the tests most of the time before.
+  process passed the tests most of the time before. It also accepts queues that give each process a part of the messages, such as the
+  partitions of a log, and queues that take a few seconds to let a process join.
 - An example with Amazon SQS, `sqs`. Its adapter works with standard and FIFO queues.
 
 The dashboard, and more about networks:
