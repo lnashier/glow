@@ -1,6 +1,6 @@
 # Plan: an example with Kafka
 
-Status: written on 2026-12-28, approved on 2026-12-30. Steps 1 to 3 are done. Unlike the plan for [Amazon SQS](hosted-queue.md), this one was
+Status: written on 2026-12-28, approved on 2026-12-30. All steps are done. Unlike the plan for [Amazon SQS](hosted-queue.md), this one was
 written after trying it: a rough adapter of about 650 lines ran against Kafka 4.4.0 and against a fake server. It is not kept. What was not tried is
 [listed below](#not-tried).
 
@@ -222,8 +222,8 @@ The README names the first three as not tested.
 1. **`queuetest`**: the two changes, tested with all queues of the project. Done.
 2. **The adapter** with its tests, first `state.go`. Done.
 3. **The service**, with three processes, the kill, the dashboard and the README, and links in both lists of examples. Done.
-4. **CI**, the guides and the changelog. The part about positions in the [queue guide](../queues.md#other-kinds-of-queues) gets the note, the shared member, the own
-   clock and the three mistakes.
+4. **CI**, the guides and the changelog. The [queue guide](../queues.md#queues-that-store-a-position) has a part about positions, with the note, the shared member, the
+   own clock and the four mistakes. Done.
 
 ## Decisions
 

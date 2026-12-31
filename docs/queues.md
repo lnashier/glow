@@ -28,7 +28,7 @@ If you only read from the queue, `Receive` is enough. That makes it a `Source`, 
 The code below is from a [complete example](../examples/ownqueue/README.md). It adapts a service that works like most hosted
 queues: you lease a message for a while, and it is delivered again unless you delete it by then. The
 [example with Amazon SQS](../examples/sqs/README.md) is an adapter for a real one. It is longer, because it also groups calls, rides out outages and
-keeps keys together.
+keeps keys together. Kafka works differently, see [queues that store a position](#queues-that-store-a-position).
 
 ### 1. Publish
 
@@ -241,11 +241,47 @@ func TestKeys(t *testing.T) {
 ### Other kinds of queues
 
 - **A queue that acknowledges a position, not a message**, such as a partition of a log. Remember which messages are done, and
-  move the position only up to the first one that isn't. To release a message, keep it in the adapter and emit it again. When the
-  partition moves to another process, end the `Context` of its messages, wait until all of them are settled, and then let it go.
+  move the position only up to the first one that isn't. This needs more than the other kinds, see
+  [below](#queues-that-store-a-position).
 - **A database table.** Mark a row with the time until which it is leased, in the same statement that selects it, so that two
   processes can't get the same one. Deleting the row is `Ack`. The [PostgreSQL example](../examples/postgres/README.md) does that.
 - **A queue that deletes a message when it is delivered.** It can't be used without losing messages in a crash.
+
+### Queues that store a position
+
+Kafka and similar systems split a queue into partitions. Each partition belongs to one process at a time, and the system stores one number for
+it: everything before this position is done. The [example with Kafka](../examples/kafka/README.md) shows an adapter for that. If you write your
+own, these are the main points:
+
+- **Store a note with the position.** A pipeline finishes messages in any order, and one slow message holds back the position. With only the
+  position, a crash repeats everything after it. So also store which of the later messages are not done, and how often each of them was
+  delivered. Kafka has room for a short text with each position.
+- **Store the note before messages go into the pipeline.** Then a message that crashes the process is counted, and `MaxDeliveries` and
+  `Uncounted` work.
+- **`Ack` must not wait until the position moves**, as that can take as long as the slowest message. Note that the message is done, and store that
+  a moment later. Wait for it only with the last `Ack` or `Release` of a run. What was done since the last time is done again after a crash.
+- **To release a message, keep it in the adapter**, and `emit` it again when `After` is over.
+- **Limit how much is open.** Released messages that wait don't count for `MaxInFlight`, and the note has limited room. Stop reading a
+  partition when it has too many messages that are not done.
+- **All calls of `Receive` share one member of the group.** With one for each call, they take partitions from each other. Leave the group when
+  no call is left and the last message is settled.
+- **When a partition moves to another process**, hand out nothing more from it, and give the messages in progress a few seconds. Then end their
+  `Context`, wait until all of them are settled, store the position, and only then let the partition go.
+- **Watch the connection with your own clock.** A process that is cut off isn't told that others have its partitions. End the `Context` of its
+  messages when no heartbeat was answered for most of the session. Allow for times when the client sends none, such as while processes join.
+
+These mistakes are easy to make, and hard to find:
+
+- **The last store cancels the one before it, or overtakes it.** Then the last messages are done again, or the position goes back. Let one call at a
+  time store, and let it finish.
+- **The old note is forgotten.** After a restart, the first store must still contain what the note said about messages that have not arrived
+  yet.
+- **A message is in two lists**, for example handed out and also waiting. Keep the state of each message in one place.
+- **A partition stays paused forever.** After a restart, the note can say that too much is open, although none of it has arrived yet. If the partition
+  is paused because of that, the messages never come. Count only the ones that are here.
+
+`queuetest` finds only some of them. Also test the state of a partition without a server, with many random orders and restarts, as in
+[state_test.go](../examples/kafka/state_test.go), and kill real processes, as in [kill_test.go](../examples/kafka/kill_test.go).
 
 ## Keep messages on the local disk
 

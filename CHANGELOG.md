@@ -16,6 +16,7 @@ before:
   partitions of a log, and queues that take a few seconds to let a process join.
 - An example with Amazon SQS, `sqs`. Its adapter works with standard and FIFO queues.
 - An example with Kafka, `kafka`. Its adapter acknowledges each message by itself, and only a few are done again after a crash.
+- The guide explains how to write an adapter for [queues that store a position](docs/queues.md#queues-that-store-a-position), such as Kafka.
 
 The dashboard, and more about networks:
 

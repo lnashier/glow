@@ -131,7 +131,8 @@ if it isn't. See how to [add that to your queue](queues.md#keep-keys-together). 
 - **`Redeliver` can hold up the whole key.** Many queues deliver no other message of the key until the delay is over.
 
 The [PostgreSQL example](../examples/postgres/README.md) makes about half as many batches this way. The
-[example with Amazon SQS](../examples/sqs/README.md) does the same with a FIFO queue.
+[example with Amazon SQS](../examples/sqs/README.md) does the same with a FIFO queue, and the
+[example with Kafka](../examples/kafka/README.md) with partitions.
 
 ## Stop and deploy
 

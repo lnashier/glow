@@ -155,3 +155,44 @@ jobs:
       - name: Run the example to its end
         if: ${{ !cancelled() }}
         run: cd examples/sqs && go run .
+
+  kafka:
+    name: Example with Kafka
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      kafka: # the same settings as in examples/kafka/compose.yaml, with another port
+        image: apache/kafka:4.4.0
+        env:
+          KAFKA_NODE_ID: 1
+          KAFKA_PROCESS_ROLES: broker,controller
+          KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+          KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+          KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+          KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+          KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+          KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+          KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+          KAFKA_GROUP_MIN_SESSION_TIMEOUT_MS: 1000
+        ports:
+          - 9092:9092
+        options: --health-cmd "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092" --health-interval 2s --health-retries 30
+    env:
+      KAFKA_BROKERS: localhost:9092
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache-dependency-path: examples/kafka/go.sum
+      - name: Test the adapter and the service
+        run: cd examples/kafka && test -z "$(gofmt -l . | tee /dev/stderr)" && go vet . && go test -race .
+      - name: Test them with the fake server
+        if: ${{ !cancelled() }}
+        run: cd examples/kafka && KAFKA_BROKERS= go test -race .
+      # run.sh would tell it to stop after 3 seconds, before it checks the result
+      - name: Run the example to its end
+        if: ${{ !cancelled() }}
+        run: cd examples/kafka && go run .
