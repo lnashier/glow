@@ -12,7 +12,7 @@ permissions:
 jobs:
   test:
     name: Test and queues on disk
-    runs-on: macos-latest
+    runs-on: macos-15-intel # the ones with Apple chips are often all taken
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
