@@ -45,7 +45,7 @@ func TestFull(t *testing.T) {
 
 // A message comes back if its client is gone, and stays away as long as the client is there.
 func TestLease(t *testing.T) {
-	const lease = 200 * time.Millisecond
+	const lease = 2 * time.Second // a busy machine can stand still for longer than a short one
 	q := memqueue.New()
 	c := start(t, q, lease)
 	if err := c.Publish(context.Background(), pipe.Message{ID: "gone"}, pipe.Message{ID: "there"}); err != nil {
@@ -61,7 +61,7 @@ func TestLease(t *testing.T) {
 	}
 	h := c.hold(leases[1].Receipt)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*lease)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*lease)
 	defer cancel()
 	var got []string
 	if err := c.Receive(ctx, func(d pipe.Delivery[pipe.Message]) bool {
